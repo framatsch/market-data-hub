@@ -31,8 +31,6 @@ import math
 import os
 import re
 import tempfile
-import time
-from collections import deque
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -41,7 +39,9 @@ from typing import Any, Literal
 from app.config import settings
 from app.models.options import OptionChain, OptionQuote
 from app.models.price import PriceBar, PriceQuote
+from app.observability.metrics import PROVIDER_RATE_LIMITS, UPSTREAM_REQUESTS
 from app.providers.base import BaseOptionsProvider, BasePriceProvider
+from app.providers.request_budget import PacerExhausted, RequestPacer
 from app.utils.errors import (
     AppError,
     DataNotFoundError,
@@ -49,6 +49,7 @@ from app.utils.errors import (
     ProviderConnectionError,
     ProviderError,
     ProviderNotEntitledError,
+    ProviderRateLimitedError,
     ProviderTimeoutError,
     not_entitled,
 )
@@ -62,7 +63,6 @@ except ImportError:  # pragma: no cover
 
 logger = logging.getLogger(__name__)
 
-_RATE_WINDOW_SECS = 1.0
 _HTTP_OK = 200
 _HTTP_RATE_LIMITED = 429
 _HTTP_UNAUTHORIZED = 401
@@ -124,7 +124,8 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
       stocks, ETFs and indices; Schwab provides no futures price history
     - get_option_chain: stock, ETF and index (``$SPX``) underlyings
 
-    Rate limiting: sliding-window deque, SCHWAB_RATE_LIMIT_PER_SEC (default 5).
+    Rate limiting: RequestPacer (per-second and per-minute slots, bounded wait
+    SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS), see SCHWAB_RATE_LIMIT_PER_SEC/PER_MIN.
     Timeout: SCHWAB_TIMEOUT_SECONDS applied via asyncio.wait_for (default 30s).
     Token rotation: every 7 days; 401/403 clears the cached client automatically,
     except a 403 whose body names a missing entitlement (``PROVIDER_NOT_ENTITLED``).
@@ -152,10 +153,9 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         self._temp_token_path: str | None = None
         self._token_watcher_task: asyncio.Task[None] | None = None
         self._client_lock = asyncio.Lock()
-        self._rate_limit_lock = asyncio.Lock()
-        self._request_times: deque[float] = deque()  # no maxlen — managed manually
         self.timeout_seconds = settings.SCHWAB_TIMEOUT_SECONDS
         self.rate_limit_per_sec = settings.SCHWAB_RATE_LIMIT_PER_SEC
+        self._pacer = self._build_pacer()
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -164,13 +164,11 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
     def _get_client_lock(self) -> asyncio.Lock:
         return self._client_lock
 
-    def _get_rate_limit_lock(self) -> asyncio.Lock:
-        return self._rate_limit_lock
-
     def configure(self, config: Any) -> None:
         super().configure(config)
         self.timeout_seconds = config.timeout_seconds
         self.rate_limit_per_sec = config.rate_limit_per_sec
+        self._pacer = self._build_pacer()
 
     @property
     def is_paused(self) -> bool:
@@ -401,29 +399,31 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
 
         return self._client
 
+    def _build_pacer(self) -> RequestPacer:
+        return RequestPacer(
+            self.rate_limit_per_sec,
+            settings.SCHWAB_RATE_LIMIT_PER_MIN,
+            settings.SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS,
+        )
+
     async def _check_rate_limit(self) -> None:
-        """Sliding-window rate limiter — async-safe via asyncio.Lock."""
-        limit = self.rate_limit_per_sec
-        if limit <= 0:
-            return
+        """Wait for a request slot (bounded); reject as rate-limited when none is free.
 
-        async with self._get_rate_limit_lock():
-            now = time.time()
-            while (
-                self._request_times and now - self._request_times[0] > _RATE_WINDOW_SECS
-            ):
-                self._request_times.popleft()
-
-            if len(self._request_times) >= limit:
-                raise ProviderTimeoutError(
-                    "schwab",
-                    details={
-                        "reason": "rate limit exceeded",
-                        "rate_limit_per_sec": limit,
-                    },
-                )
-
-            self._request_times.append(now)
+        The wait happens inside the provider call, so it shows up in ``provider_ms``.
+        """
+        try:
+            await self._pacer.acquire()
+        except PacerExhausted as exc:
+            PROVIDER_RATE_LIMITS.labels("schwab").inc()
+            raise ProviderRateLimitedError(
+                "schwab",
+                details={
+                    "reason": "rate limit exceeded",
+                    "rate_limit_per_sec": self.rate_limit_per_sec,
+                    "rate_limit_per_min": settings.SCHWAB_RATE_LIMIT_PER_MIN,
+                    "next_slot_seconds": round(exc.wait_needed, 3),
+                },
+            ) from exc
 
     def _period_to_start(self, period: str) -> datetime:
         now = datetime.now(UTC)
@@ -656,7 +656,10 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         if entitlement is not None:
             raise entitlement
         if status_code == _HTTP_RATE_LIMITED:
-            raise ProviderTimeoutError("schwab", details={"status_code": status_code})
+            PROVIDER_RATE_LIMITS.labels("schwab").inc()
+            raise ProviderRateLimitedError(
+                "schwab", details={"status_code": status_code}
+            )
         if status_code in (_HTTP_UNAUTHORIZED, _HTTP_FORBIDDEN):
             was_initialized = self._mark_paused()
             if was_initialized:
@@ -740,7 +743,10 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
                 details={"status_code": status_code},
             )
         if status_code == _HTTP_RATE_LIMITED:
-            raise ProviderTimeoutError("schwab", details={"status_code": status_code})
+            PROVIDER_RATE_LIMITS.labels("schwab").inc()
+            raise ProviderRateLimitedError(
+                "schwab", details={"status_code": status_code}
+            )
         raise ProviderError(
             f"Schwab {context} request failed for {symbol}.",
             details={"status_code": status_code},
@@ -778,6 +784,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         try:
             await self._check_rate_limit()
             client = await self._get_client()
+            UPSTREAM_REQUESTS.labels("schwab").inc()
             response = await asyncio.wait_for(
                 client.get_accounts(),
                 timeout=self.timeout_seconds,
@@ -870,6 +877,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
             end = end.replace(tzinfo=UTC)
 
         try:
+            UPSTREAM_REQUESTS.labels("schwab").inc()
             response = await asyncio.wait_for(
                 method(
                     symbol=native,
@@ -913,6 +921,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         client = await self._get_client()
 
         try:
+            UPSTREAM_REQUESTS.labels("schwab").inc()
             response = await asyncio.wait_for(
                 client.get_quotes([native]),
                 timeout=self.timeout_seconds,
@@ -968,6 +977,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
             }[right]
 
         try:
+            UPSTREAM_REQUESTS.labels("schwab").inc()
             response = await asyncio.wait_for(
                 client.get_option_chain(
                     native,
@@ -1016,6 +1026,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
 
         client = await self._get_client()
         try:
+            UPSTREAM_REQUESTS.labels("schwab").inc()
             response = await asyncio.wait_for(
                 client.get_quotes([option_id]),
                 timeout=self.timeout_seconds,

@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Stale-while-revalidate for the history store: a daily, weekly or monthly price series (and an IV series) whose store holds every closed bar is answered from the store at once with `X-Data-Source: postgres`; the forming period is reloaded by one background task per series (`HISTORY_STORE_REVALIDATE_IN_BACKGROUND`, default `true`). The forming bar lags by up to `HISTORY_STORE_RESYNC_SECONDS` plus one provider round trip. New `mdh_history_store_reads_total{result="revalidate"}`. Background tasks are cancelled at shutdown.
+- Schwab request pacing (`RequestPacer`): per-second and per-minute slots with a bounded wait (`SCHWAB_RATE_LIMIT_PER_MIN=110`, `SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS=2.0`; `0` restores immediate rejection). New `ProviderRateLimitedError` (a `ProviderTimeoutError`, same error code); pacer rejections and HTTP 429 increment `mdh_provider_rate_limits_total{provider="schwab"}`.
+- `mdh_db_pool_wait_seconds` (time to obtain a pooled connection) and the settings `STORE_POOL_SIZE` / `STORE_POOL_MAX_OVERFLOW` (default 10 / 10).
+- Upstream attempt counting (`mdh_provider_upstream_requests_total`) for Schwab, LSEG and IBKR. Rate-limit, upstream and concurrent-miss counters are exported as `0` from startup.
+- HTTP endpoint groups `volatility`, `earnings` and `market-status` (previously `other`).
+- `doc/perf/queries.yaml` (core query catalogue), `doc/perf/baselines/` (baseline of 2026-11-30), `scripts/perf_collect.py`, `scripts/perf_compare.py` and the agent skill `mdh-perf-review`.
+- `doc/observability/mdh-dashboard.json`: the "MDH – Data Sources & Latency" dashboard as source of truth (range counts and peak rate, latency heatmap, percentile tables with sample counts, complete provider panels, working Loki panels).
+
+### Changed
+
+- **BREAKING (metrics):** the label `endpoint` of all `mdh_*` HTTP, data, cache, DB and concurrent-miss metrics is now `route`. `endpoint` collided with the label a scrape target attaches itself and appeared as `exported_endpoint`. Queries across the cut-over need `label_replace(..., "route", "$1", "exported_endpoint", "(.+)")`. The audit log field `endpoint` is unchanged.
+- **BREAKING (metrics):** `mdh_provider_request_duration_seconds{status="timeout"}` now only counts real timeouts; Schwab rate-limit rejections and 429 responses move to `status="rate_limited"`.
+- **BREAKING (metrics):** new histogram buckets (23 boundaries from 0.5 ms to 30 s) for the data, cache, DB and provider histograms. Percentiles across the release are not comparable within one query window.
+- A history request that needs no provider call takes one read transaction and no write transaction (previously 2–5 transactions, including a write on every request). After a provider step the series coverage is taken from the written values.
+- Daily `X-Data-Source` of revalidated series changes from `postgres+provider` to `postgres`. Clients need no change.
+
+### Fixed
+
+- Audit events (`request_completed`, ...) were lost from stdout once LSEG's `redirect_stdout` left a stale stream behind. structlog now writes to a dedicated stream on a duplicate of file descriptor 1, and LSEG session creation is serialised.
+- Schwab rate-limit rejections were reported as provider timeouts and never counted as rate limits.
+
 ## [1.9.0] - 2026-11-24
 
 ### Added

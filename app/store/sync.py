@@ -23,10 +23,13 @@ the provider loader supplied by the service.
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Generic, Literal, TypeVar
 
+import structlog
+
+from app import response_meta
 from app.config import settings
 from app.market_hours import (
     as_utc,
@@ -40,14 +43,22 @@ from app.market_hours import (
 from app.models.price import PriceBar
 from app.models.volatility import VolatilityPoint
 from app.observability.metrics import record_history_store_read
-from app.observability.telemetry import StoreOutcome, current_telemetry
+from app.observability.telemetry import (
+    RequestTelemetry,
+    StoreOutcome,
+    current_telemetry,
+    request_telemetry,
+)
 from app.store import engine, repository
 from app.store.repository import Series, SeriesKey, midnight
 from app.utils.errors import AppError
 
 logger = logging.getLogger(__name__)
 Item = TypeVar("Item", PriceBar, VolatilityPoint)
-StepKind = Literal["full_load", "backfill", "tail_sync"]
+StepKind = Literal["full_load", "backfill", "tail_sync", "revalidate"]
+# Series whose closed bars never change during the session: the forming period
+# can be refreshed behind the response (stale-while-revalidate, design D3).
+REVALIDATE_INTERVALS = frozenset({"1d", "1w", "1mo"})
 NOT_STALE_CODES = frozenset(
     {
         "PROVIDER_NOT_ENTITLED",
@@ -109,9 +120,13 @@ class Profile:
 
     def first_open(self, now: datetime) -> datetime | None:
         """Start of the first period that is not closed yet (None: there is none)."""
-        if self.dataset == "iv":
-            return None
         newest = self.newest_closed(now)
+        if self.dataset == "iv":
+            # Today's point is published after the close: until then it is forming.
+            day = newest + timedelta(days=1)
+            while day.weekday() >= 5:
+                day += timedelta(days=1)
+            return day
         if self.interval == "1d":
             day = newest + timedelta(days=1)
             while day.weekday() >= 5:
@@ -172,8 +187,14 @@ def plan(
     now: datetime,
     resync_seconds: int,
     force: bool = False,
+    revalidate: bool = True,
 ) -> list[Step]:
-    """Decide which provider calls a request needs (empty: answer from the store)."""
+    """Decide which provider calls a request needs (empty: answer from the store).
+
+    A `revalidate` step is not a provider call of the request: the answer comes from
+    the store and the tail is loaded in the background. It replaces `tail_sync` when
+    only the forming period makes the tail due.
+    """
     now = as_utc(now)
     rs, re = profile.request_range(start, end)
     attempt = coverage.last_attempt
@@ -194,13 +215,21 @@ def plan(
     first_open = profile.first_open(now)
     due = coverage.covered_to < newest or (first_open is not None and re >= first_open)
     if due and not throttled:
-        steps.append(Step("tail_sync", coverage.covered_to, None))
+        only_forming = (
+            revalidate
+            and not force
+            and not steps  # no backfill
+            and coverage.covered_to >= newest  # every closed period is stored
+            and (profile.dataset == "iv" or profile.interval in REVALIDATE_INTERVALS)
+        )
+        kind: StepKind = "revalidate" if only_forming else "tail_sync"
+        steps.append(Step(kind, coverage.covered_to, None))
     return steps
 
 
 def label_of(steps: Sequence[Step]) -> str:
     kinds = {step.kind for step in steps}
-    for kind in ("full_load", "backfill", "tail_sync"):
+    for kind in ("full_load", "backfill", "tail_sync", "revalidate"):
         if kind in kinds:
             return kind
     return "store"
@@ -239,6 +268,7 @@ class _Runtime:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     forming: list[Any] = field(default_factory=list)
     last_error: str | None = None
+    refreshing: "asyncio.Task[None] | None" = None  # background tail load, if any
 
 
 class HistorySync:
@@ -308,17 +338,35 @@ class HistorySync:
     ) -> Served[Any]:
         now = as_utc(now_override or datetime.now(UTC))
         rs, re = profile.request_range(start, end)
-        async with engine.session_scope(operation="write") as session:
-            series = await repository.get_or_create_series(
-                session, key, sec_type, source_interval
-            )
+        steps: list[Step] = []
+        items: list[Any] | None = None
+        planned = False
+
+        # One read transaction: the series and, when no provider step has to run in
+        # the request path, its bars as well (store answer and revalidate).
+        async with engine.session_scope(operation="read") as session:
+            series = await repository.get_series(session, key)
+            if series is not None and series.source_interval == source_interval:
+                steps, planned = (
+                    self._plan(profile, start, end, series, now, force),
+                    True,
+                )
+                if self._provider_free(steps):
+                    items = await self._read(
+                        session, profile, series, rs, re, start, end
+                    )
+        if series is None:
+            async with engine.session_scope(operation="write") as session:
+                series = await repository.get_or_create_series(
+                    session, key, sec_type, source_interval
+                )
         reloaded_for_source = False
         if series.source_interval != source_interval:
             changed = True
             if series.covered_from is not None and series.covered_to is not None:
                 # The bars are now produced from another source: boundaries may differ.
                 try:
-                    reloaded_for_source = await self._reload(
+                    reloaded_for_source, series = await self._reload(
                         key, profile, series, loader, now, runtime, source_interval
                     )
                 except Exception as exc:
@@ -330,33 +378,20 @@ class HistorySync:
                     await repository.update_series(
                         session, series.id, source_interval=source_interval
                     )
-                    series = await repository.get_series(session, key) or series
-        coverage = Coverage(
-            series.covered_from,
-            series.covered_to,
-            series.synced_at,
-            series.sync_failed_at,
-        )
-        steps = plan(
-            profile,
-            start,
-            end,
-            coverage,
-            now,
-            settings.HISTORY_STORE_RESYNC_SECONDS,
-            force,
-        )
+                series = replace(series, source_interval=source_interval)
+            planned, items = False, None
+        if not planned:
+            steps = self._plan(profile, start, end, series, now, force)
+        blocking = [step for step in steps if step.kind != "revalidate"]
         result = "reload" if reloaded_for_source else label_of(steps)
         stale_reason: str | None = None
         try:
-            for step in steps:
-                reloaded = await self._run_step(
+            for step in blocking:
+                reloaded, series = await self._run_step(
                     step, key, profile, series, loader, now, runtime, sec_type
                 )
                 if reloaded:
                     result = "reload"
-                async with engine.session_scope(operation="read") as session:
-                    series = await repository.get_series(session, key) or series
         except Exception as exc:
             if not is_transient(exc):
                 raise
@@ -364,12 +399,12 @@ class HistorySync:
             runtime.last_error = stale_reason
             async with engine.session_scope(operation="write") as session:
                 await repository.update_series(session, series.id, sync_failed_at=now)
-                series = await repository.get_series(session, key) or series
+            series = replace(series, sync_failed_at=now)
             if not self._covers(profile, series, rs):
                 raise
             result = "stale"
         else:
-            if steps:
+            if blocking:
                 runtime.last_error = None
         if stale_reason is None and runtime.last_error:
             # A failed attempt inside the tail interval keeps answering from the
@@ -383,14 +418,18 @@ class HistorySync:
             ):
                 stale_reason = runtime.last_error
                 result = "stale"
-        async with engine.session_scope(operation="read") as session:
-            items = await self._read(session, profile, series, rs, re, start, end)
+        if items is None or blocking:
+            async with engine.session_scope(operation="read") as session:
+                items = await self._read(session, profile, series, rs, re, start, end)
         if stale_reason is None:
             items = self._with_forming(profile, items, runtime, rs, re, now)
+        if result == "revalidate":
+            self._schedule_revalidate(key, profile, loader, now, runtime)
         record_history_store_read(profile.metric_dataset, result)
         if (telemetry := current_telemetry()) is not None:
             outcomes: dict[str, StoreOutcome] = {
                 "store": "hit",
+                "revalidate": "hit",
                 "tail_sync": "partial",
                 "backfill": "partial",
                 "full_load": "miss",
@@ -407,6 +446,122 @@ class HistorySync:
             stale_reason=stale_reason,
             series=series,
         )
+
+    @staticmethod
+    def _plan(
+        profile: Profile,
+        start: datetime,
+        end: datetime,
+        series: Series,
+        now: datetime,
+        force: bool,
+    ) -> list[Step]:
+        coverage = Coverage(
+            series.covered_from,
+            series.covered_to,
+            series.synced_at,
+            series.sync_failed_at,
+        )
+        return plan(
+            profile,
+            start,
+            end,
+            coverage,
+            now,
+            settings.HISTORY_STORE_RESYNC_SECONDS,
+            force,
+            settings.HISTORY_STORE_REVALIDATE_IN_BACKGROUND,
+        )
+
+    @staticmethod
+    def _provider_free(steps: Sequence[Step]) -> bool:
+        """True when the request path needs no provider call (store or revalidate)."""
+        return all(step.kind == "revalidate" for step in steps)
+
+    # ------------------------------------------------------------ revalidate
+
+    def _schedule_revalidate(
+        self,
+        key: SeriesKey,
+        profile: Profile,
+        loader: Loader[Any],
+        now: datetime,
+        runtime: _Runtime,
+    ) -> None:
+        """Start the single-flight background tail load of a series (if none runs)."""
+        if runtime.refreshing is not None and not runtime.refreshing.done():
+            return
+        telemetry = current_telemetry()
+        route = telemetry.endpoint_key() if telemetry is not None else "other"
+        channel = telemetry.channel if telemetry is not None else "http"
+        task = asyncio.create_task(
+            self._revalidate(key, profile, loader, now, runtime, route, channel),
+            name=f"history-revalidate:{key.dataset}:{key.symbol}:{key.interval}",
+        )
+        runtime.refreshing = task
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
+
+    async def _revalidate(
+        self,
+        key: SeriesKey,
+        profile: Profile,
+        loader: Loader[Any],
+        now: datetime,
+        runtime: _Runtime,
+        route: str,
+        channel: Literal["http", "mcp"],
+    ) -> None:
+        # The task starts with a copy of the request's context: detach it, so the
+        # request's telemetry, response metadata and log fields are not touched.
+        # Operation metrics keep the route of the request that triggered the load.
+        request_telemetry.set(
+            RequestTelemetry("history-revalidate", channel, endpoint=route)
+        )
+        response_meta.begin()
+        structlog.contextvars.clear_contextvars()
+        try:
+            async with runtime.lock:
+                async with engine.session_scope(operation="read") as session:
+                    series = await repository.get_series(session, key)
+                if series is None or series.covered_to is None:
+                    return
+                attempt = series.last_attempt
+                if (
+                    attempt is not None
+                    and (now - attempt).total_seconds()
+                    < settings.HISTORY_STORE_RESYNC_SECONDS
+                ):
+                    return  # a request synchronised the series in the meantime
+                try:
+                    await self._tail(key, profile, series, loader, now, runtime)
+                except asyncio.CancelledError:
+                    raise
+                except AppError as exc:
+                    runtime.last_error = exc.code
+                    logger.warning(
+                        "History store: background revalidation of %s failed: %s",
+                        key.symbol,
+                        exc.code,
+                    )
+                    async with engine.session_scope(operation="write") as session:
+                        await repository.update_series(
+                            session, series.id, sync_failed_at=now
+                        )
+                else:
+                    runtime.last_error = None
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            runtime.last_error = type(exc).__name__
+            logger.warning(
+                "History store: background revalidation of %s failed: %s",
+                key.symbol,
+                exc,
+            )
+            engine.failed(exc)
+        finally:
+            runtime.refreshing = None
 
     @staticmethod
     def _covers(profile: Profile, series: Series, rs: datetime) -> bool:
@@ -463,8 +618,8 @@ class HistorySync:
         now: datetime,
         runtime: _Runtime,
         sec_type: str | None,
-    ) -> bool:
-        """Run one provider step; returns True when the series was reloaded."""
+    ) -> tuple[bool, Series]:
+        """Run one provider step; returns (reloaded, series with the written fields)."""
         if step.kind == "tail_sync":
             return await self._tail(key, profile, series, loader, now, runtime)
         end = step.end or now
@@ -498,7 +653,7 @@ class HistorySync:
                     else (series.covered_from if profile.intraday else step.start)
                 )
             await repository.update_series(session, series.id, **fields)
-        return False
+        return False, replace(series, **fields)
 
     @staticmethod
     def _covered_to(
@@ -551,7 +706,7 @@ class HistorySync:
         loader: Loader[Any],
         now: datetime,
         runtime: _Runtime,
-    ) -> bool:
+    ) -> tuple[bool, Series]:
         overlap = settings.HISTORY_STORE_OVERLAP_BARS
         async with engine.session_scope(operation="read") as session:
             stored: list[Any]
@@ -605,7 +760,7 @@ class HistorySync:
             if loaded.source_instrument:
                 fields["source_instrument"] = loaded.source_instrument
             await repository.update_series(session, series.id, **fields)
-        return False
+        return False, replace(series, **fields)
 
     async def _reload(
         self,
@@ -616,14 +771,14 @@ class HistorySync:
         now: datetime,
         runtime: _Runtime,
         source_interval: str | None = None,
-    ) -> bool:
+    ) -> tuple[bool, Series]:
         assert series.covered_from is not None
         logger.info("History store: revision detected, reloading series %s", series.id)
         loaded = await loader(series.covered_from, now)
         closed, forming = self._split(profile, loaded.items, now)
         runtime.forming = forming
         if not closed:
-            return False  # an empty answer must not wipe the stored rows
+            return False, series  # an empty answer must not wipe the stored rows
         positions = sorted(profile.position(item) for item in closed)
         async with engine.session_scope(operation="write") as session:
             await self._write(session, profile, series, closed, replace=True)
@@ -643,7 +798,19 @@ class HistorySync:
                 fields["source_instrument"] = loaded.source_instrument
             fields["source_interval"] = source_interval
             await repository.update_series(session, series.id, **fields)
-        return True
+        return True, replace(series, **fields)
 
 
 history_sync = HistorySync()
+
+# Background tail loads in flight; kept alive here and cancelled at shutdown.
+_background_tasks: set["asyncio.Task[None]"] = set()
+
+
+async def cancel_background_tasks() -> None:
+    """Cancel running background tail loads (lifespan shutdown)."""
+    tasks = list(_background_tasks)
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)

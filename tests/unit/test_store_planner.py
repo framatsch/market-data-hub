@@ -37,14 +37,15 @@ def test_session_request_includes_forming_bar_and_is_throttled():
     cov = Coverage(u(2026, 10, 1), u(2026, 11, 10), WED - timedelta(seconds=60))
     assert plan(DAILY, u(2026, 10, 1), WED, cov, WED, 300) == []
     cov = Coverage(u(2026, 10, 1), u(2026, 11, 10), WED - timedelta(seconds=600))
-    assert kinds(plan(DAILY, u(2026, 10, 1), WED, cov, WED, 300)) == ["tail_sync"]
+    # All closed bars are stored: only the forming bar is due, which is revalidated
+    assert kinds(plan(DAILY, u(2026, 10, 1), WED, cov, WED, 300)) == ["revalidate"]
     assert kinds(plan(DAILY, u(2026, 10, 1), WED, Coverage(u(2026, 10, 1), u(2026, 11, 10), WED), WED, 300, force=True)) == ["tail_sync"]
 
 
 def test_earlier_start_backfills_then_tails():
     cov = Coverage(u(2026, 10, 1), u(2026, 11, 10), WED - timedelta(hours=1))
     steps = plan(DAILY, u(2026, 9, 1), WED, cov, WED, 300)
-    assert kinds(steps) == ["backfill", "tail_sync"]
+    assert kinds(steps) == ["backfill", "tail_sync"]  # a backfill needs the provider anyway
     assert steps[0].start == u(2026, 9, 1)
 
 
@@ -109,3 +110,56 @@ def test_naive_bar_stamps_are_stored_as_utc_whatever_the_system_zone(monkeypatch
     assert values["bar_start"] == datetime(2026, 10, 5, tzinfo=UTC)
     assert values["bar_end"] == datetime(2026, 10, 5, tzinfo=UTC)
     assert values["bar_date"].isoformat() == "2026-10-05"
+
+
+# ----------------------------------------------------------------- revalidate (D3)
+
+
+def stored_through_yesterday(synced_ago_s: int = 1200) -> Coverage:
+    return Coverage(u(2026, 10, 1), u(2026, 11, 10), WED - timedelta(seconds=synced_ago_s))
+
+
+def test_daily_series_in_session_with_all_closed_bars_revalidates():
+    assert kinds(plan(DAILY, u(2026, 10, 1), WED, stored_through_yesterday(), WED, 300)) == ["revalidate"]
+
+
+def test_weekly_and_monthly_series_revalidate_too():
+    weekly = Profile("prices", "1w")
+    cov = Coverage(u(2026, 10, 5), u(2026, 11, 2), WED - timedelta(hours=1))
+    assert kinds(plan(weekly, u(2026, 10, 5), WED, cov, WED, 300)) == ["revalidate"]
+
+
+def test_missing_closed_bar_still_blocks():
+    cov = Coverage(u(2026, 10, 1), u(2026, 11, 9), WED - timedelta(hours=1))
+    assert kinds(plan(DAILY, u(2026, 10, 1), WED, cov, WED, 300)) == ["tail_sync"]
+
+
+def test_intraday_series_keep_blocking_tail_sync():
+    hourly = Profile("prices", "1h")
+    cov = Coverage(u(2026, 11, 10, 14), u(2026, 11, 11, 14), WED - timedelta(hours=1))
+    assert kinds(plan(hourly, u(2026, 11, 10, 14), WED, cov, WED, 300)) == ["tail_sync"]
+
+
+def test_force_never_revalidates():
+    steps = plan(DAILY, u(2026, 10, 1), WED, stored_through_yesterday(), WED, 300, force=True)
+    assert kinds(steps) == ["tail_sync"]
+
+
+def test_backfill_needed_means_backfill_and_tail_sync():
+    cov = stored_through_yesterday()
+    assert kinds(plan(DAILY, u(2026, 9, 1), WED, cov, WED, 300)) == ["backfill", "tail_sync"]
+
+
+def test_throttled_request_is_a_plain_store_answer():
+    cov = stored_through_yesterday(synced_ago_s=60)
+    assert plan(DAILY, u(2026, 10, 1), WED, cov, WED, 300) == []
+
+
+def test_flag_off_restores_blocking_tail_sync():
+    steps = plan(DAILY, u(2026, 10, 1), WED, stored_through_yesterday(), WED, 300, revalidate=False)
+    assert kinds(steps) == ["tail_sync"]
+
+
+def test_iv_series_in_session_revalidates_the_forming_day():
+    cov = Coverage(u(2026, 10, 1), u(2026, 11, 10), WED - timedelta(hours=1))
+    assert kinds(plan(IV, u(2026, 10, 1), WED, cov, WED, 300)) == ["revalidate"]

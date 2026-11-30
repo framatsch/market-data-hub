@@ -117,7 +117,12 @@ class Settings(BaseSettings):
     SCHWAB_TIMEOUT_SECONDS: int = (
         30  # Per-request timeout (applied via asyncio.wait_for)
     )
-    SCHWAB_RATE_LIMIT_PER_SEC: int = 5  # Sliding-window limit; Schwab allows ~120/min
+    SCHWAB_RATE_LIMIT_PER_SEC: int = 5  # Pacer limit per second
+    SCHWAB_RATE_LIMIT_PER_MIN: int = (
+        110  # Pacer limit per minute (Schwab allows ~120/min)
+    )
+    # Max seconds a call waits for a free pacer slot; 0 = reject immediately
+    SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS: float = 2.0
     SCHWAB_ASYNCIO: bool = True  # True = async httpx client from schwab-py
     SCHWAB_ALERT_WEBHOOK_FORMAT: Literal["slack", "generic", "discord"] = "slack"
 
@@ -173,6 +178,11 @@ class Settings(BaseSettings):
     # then behaves as without the store. Credentials/settings stay in SQLite.
     DATABASE_URL: str = ""
     HISTORY_STORE_RESYNC_SECONDS: int = Field(default=300, ge=0)
+    # Answer closed-bar-complete daily/weekly/monthly price and IV series from the
+    # store and load the forming period in the background (stale-while-revalidate)
+    HISTORY_STORE_REVALIDATE_IN_BACKGROUND: bool = True
+    STORE_POOL_SIZE: int = Field(default=10, ge=1)
+    STORE_POOL_MAX_OVERFLOW: int = Field(default=10, ge=0)
     HISTORY_STORE_OVERLAP_BARS: int = Field(default=5, ge=2, le=30)
     HISTORY_STORE_MIGRATE_ON_STARTUP: bool = True
 

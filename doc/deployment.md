@@ -132,8 +132,22 @@ settings stay in SQLite (`KEYS_DB_PATH`) in both cases.
 |----------|---------|---------|
 | `DATABASE_URL` | empty (disabled) | e.g. `postgresql://user:pass@host:5432/mdh` |
 | `HISTORY_STORE_RESYNC_SECONDS` | 300 | minimum interval between top-up calls per series |
+| `HISTORY_STORE_REVALIDATE_IN_BACKGROUND` | true | answer daily/weekly/monthly price and IV series from the store and load the forming period in the background (see below); `false` restores blocking top-up calls |
+| `STORE_POOL_SIZE`, `STORE_POOL_MAX_OVERFLOW` | 10, 10 | PostgreSQL connection pool; wait time is exported as `mdh_db_pool_wait_seconds` |
 | `HISTORY_STORE_OVERLAP_BARS` | 5 (2–30) | newest stored bars re-read to detect split revisions |
 | `HISTORY_STORE_MIGRATE_ON_STARTUP` | true | apply Alembic migrations at startup (advisory lock) |
+
+**Revalidation and freshness.** While the market is open, a daily, weekly or monthly
+price series (and an IV series) whose store holds every closed bar is answered from the
+store at once, together with the last known forming bar; the forming period is then
+reloaded in a background task (one per series, at most every
+`HISTORY_STORE_RESYNC_SECONDS`). The forming bar can therefore lag by up to
+`HISTORY_STORE_RESYNC_SECONDS` plus one provider round trip, the same contract as the
+Redis TTL of open bars (300 s). Such answers carry `X-Data-Source: postgres` and count as
+`mdh_history_store_reads_total{result="revalidate"}`. A missing closed bar (first request
+of a trading day), intraday series, a `Cache-Control: no-cache` request and a needed
+backfill still wait for the provider. A failed background load marks the next request
+inside the interval as stale.
 
 **Docker Compose.** Set `DATABASE_URL=postgresql://mdh:mdh@postgres:5432/mdh` in `.env`
 and start with the profile: `docker compose --profile postgres up -d`. Without the

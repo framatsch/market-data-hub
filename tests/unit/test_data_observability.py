@@ -15,6 +15,7 @@ from structlog.testing import capture_logs
 
 from app import cache
 from app.api import mcp
+from app.config import settings
 from app.dependencies import get_options_service, get_price_service
 from app.main import app
 from app.models.options import OptionChain
@@ -100,15 +101,25 @@ def http_data(cache_redis, monkeypatch):
 def in_memory_store(monkeypatch):
     """Fake only the transactional boundary and repository, retaining the real sync planner."""
     @asynccontextmanager
-    async def transaction():
-        yield
-
-    @asynccontextmanager
     async def session_factory():
-        yield SimpleNamespace(begin=transaction)
+        yield SimpleNamespace(
+            connection=AsyncMock(), commit=AsyncMock(), rollback=AsyncMock()
+        )
 
     def configure(mode: str) -> None:
-        now = WEDNESDAY if mode == "partial" else SATURDAY
+        in_session = mode in ("partial", "revalidate")
+        now = WEDNESDAY if in_session else SATURDAY
+        # "partial" is the blocking tail sync; "revalidate" answers from the store
+        monkeypatch.setattr(
+            settings, "HISTORY_STORE_REVALIDATE_IN_BACKGROUND", mode != "partial"
+        )
+        scheduled: list[str] = []
+        monkeypatch.setattr(
+            HistorySync,
+            "_schedule_revalidate",
+            lambda self, key, *args, **kwargs: scheduled.append(key.symbol),
+        )
+        configure.scheduled = scheduled  # type: ignore[attr-defined]
 
         class FixedClockHistory(HistorySync):
             async def serve(self, *args, **kwargs):
@@ -121,7 +132,7 @@ def in_memory_store(monkeypatch):
         monkeypatch.setattr(engine, "_failed", False)
         key = repository.SeriesKey("prices", "AAPL", "schwab", "1d")
         begin = None if mode == "fallback" else bar(16, "schwab").start
-        end = None if mode == "fallback" else bar(17 if mode == "partial" else 20, "schwab").start
+        end = None if mode == "fallback" else bar(17 if in_session else 20, "schwab").start
         series = repository.Series(1, key, "stock", None, None, begin, end, now - timedelta(hours=1), None)
         alternative = replace(
             series, id=2, key=replace(key, provider="ibkr"),
@@ -182,7 +193,7 @@ def test_chain_miss_hit_and_revalidation(http_data, format):
 @pytest.mark.parametrize(
     ("mode", "source", "outcome", "provider"),
     [("hit", "postgres", "hit", "schwab"), ("partial", "postgres+provider", "partial", "schwab"),
-     ("fallback", "postgres", "stale", "ibkr")],
+     ("revalidate", "postgres", "hit", "schwab"), ("fallback", "postgres", "stale", "ibkr")],
 )
 def test_history_store_attribution(http_data, in_memory_store, mode, source, outcome, provider):
     in_memory_store(mode)
@@ -194,7 +205,8 @@ def test_history_store_attribution(http_data, in_memory_store, mode, source, out
     assert response.headers["X-Data-Provider"] == provider
     entries = timing(response)
     assert entries["db"] == outcome
-    assert ("provider" in entries) == (mode != "hit")
+    assert ("provider" in entries) == (mode not in ("hit", "revalidate"))
+    assert len(in_memory_store.scheduled) == (mode == "revalidate")
     if mode == "fallback":
         assert response.json()["meta"]["source_provider"] == "ibkr"
         assert entries["redis"] == "bypass"
@@ -233,13 +245,15 @@ def test_metrics_count_successes_only_and_do_not_expose_symbol(http_data, in_mem
     in_memory_store("hit")
     client, provider = http_data
     samples = {
-        "miss": {"channel": "http", "endpoint": "options:chain", "source": "provider", "provider": "schwab", "cache_status": "miss"},
-        "hit": {"channel": "http", "endpoint": "options:chain", "source": "redis", "provider": "schwab", "cache_status": "hit"},
-        "store": {"channel": "http", "endpoint": "prices:history", "source": "postgres", "provider": "schwab", "cache_status": "miss"},
+        "miss": {"channel": "http", "route": "options:chain", "source": "provider", "provider": "schwab", "cache_status": "miss"},
+        "hit": {"channel": "http", "route": "options:chain", "source": "redis", "provider": "schwab", "cache_status": "hit"},
+        "store": {"channel": "http", "route": "prices:history", "source": "postgres", "provider": "schwab", "cache_status": "miss"},
     }
     before = {key: sample("data_requests_total", **labels) for key, labels in samples.items()}
     total = total_data_requests()
-    db_before = sample("db_operation_duration_seconds_count", endpoint="prices:history", operation="write", status="ok")
+    db_labels = {"route": "prices:history", "status": "ok"}
+    write_before = sample("db_operation_duration_seconds_count", operation="write", **db_labels)
+    read_before = sample("db_operation_duration_seconds_count", operation="read", **db_labels)
     for url in (CHAIN, CHAIN, HISTORY):
         assert client.get(url).status_code == 200
     provider.fails = True
@@ -247,7 +261,9 @@ def test_metrics_count_successes_only_and_do_not_expose_symbol(http_data, in_mem
     for key, labels in samples.items():
         assert sample("data_requests_total", **labels) == before[key] + 1
     assert total_data_requests() == total + 3
-    assert sample("db_operation_duration_seconds_count", endpoint="prices:history", operation="write", status="ok") > db_before
+    # A store hit takes exactly one read transaction and no write transaction.
+    assert sample("db_operation_duration_seconds_count", operation="read", **db_labels) == read_before + 1
+    assert sample("db_operation_duration_seconds_count", operation="write", **db_labels) == write_before
     assert sample("provider_request_duration_seconds_count", provider="schwab", operation="get_last_price", status="timeout") >= 1
     body = client.get("/metrics").text
     assert "AAPL" not in body
@@ -258,20 +274,21 @@ def test_metrics_count_successes_only_and_do_not_expose_symbol(http_data, in_mem
     ):
         family = next(family for family in families if family.name == f"mdh_{name}")
         assert {row.labels["le"] for row in family.samples if "le" in row.labels} == {
-            "0.001", "0.0025", "0.005", "0.01", "0.025", "0.05", "0.1", "0.25", "0.5",
-            "1.0", "2.5", "5.0", "10.0", "30.0", "+Inf",
+            "0.0005", "0.001", "0.0025", "0.005", "0.01", "0.025", "0.05", "0.075",
+            "0.1", "0.15", "0.25", "0.35", "0.5", "0.75", "1.0", "1.5", "2.0", "3.0",
+            "5.0", "7.5", "10.0", "15.0", "30.0", "+Inf",
         }
 
 
 def test_metric_labels_are_bounded_and_composed_provider_is_multiple():
-    labels = {"channel": "http", "endpoint": "other", "source": "provider", "cache_status": "bypass"}
+    labels = {"channel": "http", "route": "other", "source": "provider", "cache_status": "bypass"}
     for value, expected in (("private-user-input+oops", "none"), ("earningsapi+financialdatasets", "multiple")):
         before = sample("data_requests_total", provider=expected, **labels)
         record_data_request(RequestTelemetry("test", "http", endpoint="unbounded-symbol", data_provider=value), 0.002)
         assert sample("data_requests_total", provider=expected, **labels) == before + 1
-    before = sample("cache_operation_duration_seconds_count", endpoint="other", operation="read", status="error")
+    before = sample("cache_operation_duration_seconds_count", route="other", operation="read", status="error")
     record_operation("redis", "unbounded-symbol", "unbounded-operation", None, 0.002, RuntimeError())
-    assert sample("cache_operation_duration_seconds_count", endpoint="other", operation="read", status="error") == before + 1
+    assert sample("cache_operation_duration_seconds_count", route="other", operation="read", status="error") == before + 1
     before = sample("provider_request_duration_seconds_count", provider="none", operation="other", status="error")
     record_operation("provider", "other", "unbounded-operation", "private-user-input", 0.002, RuntimeError())
     assert sample("provider_request_duration_seconds_count", provider="none", operation="other", status="error") == before + 1
@@ -306,7 +323,7 @@ async def test_concurrent_miss_counts_overlap_only_and_releases_failed_requests(
     provider.chain_ready = asyncio.Queue()
     provider.chain_release = asyncio.Event()
     provider.chain_fails = True  # same request key can miss again once each failure completes
-    baseline = sample("cache_concurrent_miss_total", endpoint="options:chain")
+    baseline = sample("cache_concurrent_miss_total", route="options:chain")
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         first = asyncio.create_task(client.get(CHAIN))
         second = None
@@ -314,14 +331,14 @@ async def test_concurrent_miss_counts_overlap_only_and_releases_failed_requests(
             await asyncio.wait_for(provider.chain_ready.get(), 2)
             second = asyncio.create_task(client.get(CHAIN))
             await asyncio.wait_for(provider.chain_ready.get(), 2)
-            assert sample("cache_concurrent_miss_total", endpoint="options:chain") == baseline + 1
+            assert sample("cache_concurrent_miss_total", route="options:chain") == baseline + 1
         finally:
             provider.chain_release.set()
             results = await asyncio.gather(*(request for request in (first, second) if request is not None))
         assert [result.status_code for result in results] == [503, 503]
         for _ in range(2):
             assert (await client.get(CHAIN)).status_code == 503
-        assert sample("cache_concurrent_miss_total", endpoint="options:chain") == baseline + 1
+        assert sample("cache_concurrent_miss_total", route="options:chain") == baseline + 1
         assert provider.chain_calls == 4
 
 
@@ -351,7 +368,7 @@ def test_http_audit_fields_for_hit_store_provider_and_error(http_data, in_memory
 async def test_mcp_metrics_log_and_refresh(http_data, monkeypatch):
     monkeypatch.setattr(mcp, "_options_service", app.dependency_overrides[get_options_service])
     args = {"symbol": "aapl", "expiry": "2026-12-18"}
-    labels = {"channel": "mcp", "endpoint": "options:chain", "source": "provider", "provider": "schwab"}
+    labels = {"channel": "mcp", "route": "options:chain", "source": "provider", "provider": "schwab"}
     baselines = {status: sample("data_requests_total", cache_status=status, **labels) for status in ("miss", "bypass")}
     with capture_logs() as logs:
         monkeypatch.setattr(mcp, "audit_log", structlog.get_logger())

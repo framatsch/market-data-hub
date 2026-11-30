@@ -16,7 +16,11 @@ from app.observability.telemetry import (
     Layer,
     RequestTelemetry,
 )
-from app.utils.errors import DataNotFoundError, ProviderTimeoutError
+from app.utils.errors import (
+    DataNotFoundError,
+    ProviderRateLimitedError,
+    ProviderTimeoutError,
+)
 
 REGISTRY = CollectorRegistry()
 
@@ -45,6 +49,9 @@ ENDPOINTS = frozenset(
         "admin",
         "mcp",
         "metrics",
+        "volatility",
+        "earnings",
+        "market-status",
         "other",
     }
 )
@@ -53,14 +60,14 @@ STATUS_CLASSES = frozenset({"2xx", "4xx", "5xx"})
 REQUEST_COUNT = Counter(
     "mdh_http_requests_total",
     "Total HTTP requests handled by Market Data Hub.",
-    ("provider", "endpoint", "status_class"),
+    ("provider", "route", "status_class"),
     registry=REGISTRY,
 )
 
 REQUEST_DURATION = Histogram(
     "mdh_http_request_duration_seconds",
     "HTTP request duration in seconds for Market Data Hub.",
-    ("provider", "endpoint", "status_class"),
+    ("provider", "route", "status_class"),
     buckets=(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0),
     registry=REGISTRY,
 )
@@ -88,6 +95,7 @@ PROVIDER_RATE_LIMITS = Counter(
 HISTORY_STORE_RESULTS = frozenset(
     {
         "store",
+        "revalidate",
         "tail_sync",
         "backfill",
         "full_load",
@@ -106,19 +114,28 @@ HISTORY_STORE_READS = Counter(
 )
 
 DATA_BUCKETS = (
+    0.0005,
     0.001,
     0.0025,
     0.005,
     0.01,
     0.025,
     0.05,
+    0.075,
     0.1,
+    0.15,
     0.25,
+    0.35,
     0.5,
+    0.75,
     1.0,
-    2.5,
+    1.5,
+    2.0,
+    3.0,
     5.0,
+    7.5,
     10.0,
+    15.0,
     30.0,
 )
 DATA_PROVIDERS = PROVIDERS | {"multiple"}
@@ -128,8 +145,8 @@ CACHE_STATUSES = frozenset({"hit", "miss", "bypass"})
 DATA_CHANNELS = frozenset({"http", "mcp"})
 LAYER_OPERATIONS = frozenset({"read", "write"})
 PROVIDER_METRIC_OPERATIONS = PROVIDER_OPERATIONS | {"other"}
-_DATA_LABELS = ("channel", "endpoint", "source", "provider")
-_LAYER_LABELS = ("endpoint", "operation", "status")
+_DATA_LABELS = ("channel", "route", "source", "provider")
+_LAYER_LABELS = ("route", "operation", "status")
 
 DATA_REQUESTS = Counter(
     "mdh_data_requests_total",
@@ -165,12 +182,27 @@ PROVIDER_DURATION = Histogram(
     buckets=DATA_BUCKETS,
     registry=REGISTRY,
 )
+DB_POOL_WAIT = Histogram(
+    "mdh_db_pool_wait_seconds",
+    "Time spent waiting for a pooled history-store connection.",
+    buckets=DATA_BUCKETS,
+    registry=REGISTRY,
+)
 CONCURRENT_MISSES = Counter(
     "mdh_cache_concurrent_miss_total",
     "Cache misses overlapping another miss for the same key.",
-    ("endpoint",),
+    ("route",),
     registry=REGISTRY,
 )
+
+# Explicit zeros: panels show 0 instead of "No data" and increase() works from
+# the first increment. "none" is a placeholder, not a real upstream.
+for _provider in PROVIDERS - {"none"}:
+    PROVIDER_RATE_LIMITS.labels(_provider)
+    UPSTREAM_REQUESTS.labels(_provider)
+for _route in DATA_ROUTES.values():
+    CONCURRENT_MISSES.labels(_route)
+
 _inflight_misses: KeyCounter[str] = KeyCounter()
 _miss_lock = Lock()
 
@@ -208,6 +240,9 @@ def record_operation(
             status = "success"
         elif isinstance(error, DataNotFoundError):
             status = "not_found"
+        elif isinstance(error, ProviderRateLimitedError):
+            # Before the timeout branch: it subclasses ProviderTimeoutError.
+            status = "rate_limited"
         elif isinstance(
             error, (ProviderTimeoutError, TimeoutError, httpx.TimeoutException)
         ):

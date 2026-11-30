@@ -15,7 +15,6 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import os
-import time
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -34,6 +33,7 @@ from app.utils.errors import (
     DataNotFoundError,
     DataValidationError,
     ProviderConnectionError,
+    ProviderRateLimitedError,
     ProviderTimeoutError,
 )
 
@@ -369,9 +369,11 @@ async def test_get_last_price_429_raises_timeout(provider: SchwabProvider):
     client = Mock()
     client.get_quotes = AsyncMock(return_value=_Response(429, {}))
     provider._get_client = AsyncMock(return_value=client)
+    before = _rate_limit_count()
 
-    with pytest.raises(ProviderTimeoutError):
+    with pytest.raises(ProviderRateLimitedError):
         await provider.get_last_price("AAPL")
+    assert _rate_limit_count() == before + 1
 
 
 @pytest.mark.asyncio
@@ -380,7 +382,7 @@ async def test_get_historical_prices_429_raises_timeout(provider: SchwabProvider
     client.get_price_history_every_day = AsyncMock(return_value=_Response(429, {}))
     provider._get_client = AsyncMock(return_value=client)
 
-    with pytest.raises(ProviderTimeoutError):
+    with pytest.raises(ProviderRateLimitedError):
         await provider.get_historical_prices(
             "AAPL", "1d",
             datetime(2024, 1, 1, tzinfo=UTC),
@@ -460,35 +462,62 @@ async def test_test_connection_service_unavailable(provider: SchwabProvider):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_rate_limit_exceeded_raises_timeout(monkeypatch):
-    """In-process rate limit: fill the window, next call should raise ProviderTimeoutError."""
+async def test_rate_limit_exhausted_raises_rate_limited(monkeypatch):
+    """No slot within the max wait: rate-limited error (a timeout subclass), counted."""
     monkeypatch.setattr(settings, "SCHWAB_RATE_LIMIT_PER_SEC", 3)
+    monkeypatch.setattr(settings, "SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS", 0.0)
+    before = _rate_limit_count()
 
     provider = SchwabProvider()
-    # Pre-fill the window with `limit` timestamps right now
-    now = time.time()
     for _ in range(3):
-        provider._request_times.append(now)
-
-    with pytest.raises(ProviderTimeoutError) as exc:
         await provider._check_rate_limit()
 
+    with pytest.raises(ProviderRateLimitedError) as exc:
+        await provider._check_rate_limit()
+
+    assert isinstance(exc.value, ProviderTimeoutError)
+    assert exc.value.code == "PROVIDER_TIMEOUT"
     assert exc.value.details["reason"] == "rate limit exceeded"
+    assert _rate_limit_count() == before + 1
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_waits_for_slot_within_budget(monkeypatch):
+    """A burst above the per-second limit is delayed, not rejected."""
+    monkeypatch.setattr(settings, "SCHWAB_RATE_LIMIT_PER_SEC", 2)
+    monkeypatch.setattr(settings, "SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS", 2.0)
+    provider = SchwabProvider()
+    slept: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    provider._pacer._sleep = fake_sleep  # type: ignore[assignment]
+    for _ in range(3):
+        await provider._check_rate_limit()
+
+    assert len(slept) == 1 and 0 < slept[0] <= 1.0
 
 
 @pytest.mark.asyncio
 async def test_rate_limit_window_expires_allows_new_requests(monkeypatch):
-    """After the 1-second window expires, requests should be allowed again."""
+    """After the 1-second window expires, requests are allowed again without waiting."""
     monkeypatch.setattr(settings, "SCHWAB_RATE_LIMIT_PER_SEC", 2)
-
+    monkeypatch.setattr(settings, "SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS", 0.0)
     provider = SchwabProvider()
-    # Fill with timestamps 2 seconds ago (outside the 1s window)
-    old_time = time.time() - 2.0
-    provider._request_times.append(old_time)
-    provider._request_times.append(old_time)
-
-    # Should NOT raise — old entries are evicted
+    now = [100.0]
+    provider._pacer._clock = lambda: now[0]
     await provider._check_rate_limit()
+    await provider._check_rate_limit()
+    now[0] += 1.5
+
+    await provider._check_rate_limit()  # does not raise
+
+
+def _rate_limit_count() -> float:
+    from app.observability.metrics import PROVIDER_RATE_LIMITS
+
+    return PROVIDER_RATE_LIMITS.labels("schwab")._value.get()
 
 
 # ---------------------------------------------------------------------------

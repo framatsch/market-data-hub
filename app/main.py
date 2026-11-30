@@ -47,6 +47,7 @@ from app.observability.middleware import (
     request_id_for,
 )
 from app.store.engine import setup_store, shutdown_store
+from app.store.sync import cancel_background_tasks
 from app.utils.errors import AppError, ErrorDetail, ErrorResponse
 
 logger = logging.getLogger(__name__)
@@ -107,6 +108,7 @@ Service is ready to accept requests
         yield
     finally:
         logger.info(f"Shutting down {settings.APP_NAME}")
+        await cancel_background_tasks()
         await shutdown_cache()
         await shutdown_store()
         await registry.shutdown()

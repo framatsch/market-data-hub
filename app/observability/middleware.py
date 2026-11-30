@@ -148,6 +148,12 @@ class ObservabilityMiddleware:
             return "mcp"
         if path.startswith("/metrics"):
             return "metrics"
+        if path.startswith("/volatility"):
+            return "volatility"
+        if path.startswith("/earnings"):
+            return "earnings"
+        if path.startswith("/market-status"):
+            return "market-status"
         return "other"
 
     @staticmethod

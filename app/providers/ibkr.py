@@ -15,6 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import asyncio
+import inspect
 import math
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta, tzinfo
@@ -35,6 +36,7 @@ from ib_async import (
     Stock,
     Ticker,
 )
+from ib_async import IB as _RealIB  # not affected by tests patching ``IB``
 from ib_async.objects import BarData, HistoricalNews
 
 from app.config import settings
@@ -52,6 +54,7 @@ from app.models.volatility import (
     quantize_iv,
     uniform_tenors,
 )
+from app.observability.metrics import UPSTREAM_REQUESTS
 from app.providers.base import (
     BaseCompanyProvider,
     BaseNewsProvider,
@@ -91,6 +94,50 @@ from app.utils.symbols import canonical_symbol
 # ib_async.util.patchAsyncio()
 
 
+# Gateway requests that count as one upstream attempt each. ``qualifyContractsAsync``
+# sends one contract-details request per contract.
+_METERED_IB_CALLS = (
+    "reqMktData",
+    "reqHistoricalDataAsync",
+    "reqContractDetailsAsync",
+    "reqSecDefOptParamsAsync",
+    "reqHistoricalNewsAsync",
+    "qualifyContractsAsync",
+)
+
+
+def _meter_ib(ib: Any) -> Any:
+    """Count every request sent through a real ``IB`` object (upstream attempts)."""
+    if not isinstance(ib, _RealIB):
+        return ib
+
+    def wrap(name: str) -> None:
+        original = getattr(ib, name)
+        per_contract = name == "qualifyContractsAsync"
+
+        def weight(args: tuple[Any, ...]) -> int:
+            return len(args) if per_contract else 1
+
+        if inspect.iscoroutinefunction(original):
+
+            async def call_async(*args: Any, **kwargs: Any) -> Any:
+                UPSTREAM_REQUESTS.labels("ibkr").inc(weight(args))
+                return await original(*args, **kwargs)
+
+            setattr(ib, name, call_async)
+        else:
+
+            def call(*args: Any, **kwargs: Any) -> Any:
+                UPSTREAM_REQUESTS.labels("ibkr").inc(weight(args))
+                return original(*args, **kwargs)
+
+            setattr(ib, name, call)
+
+    for name in _METERED_IB_CALLS:
+        wrap(name)
+    return ib
+
+
 class IBKRProvider(
     BasePriceProvider,
     BaseOptionsProvider,
@@ -115,7 +162,7 @@ class IBKRProvider(
     option_underlying_sec_types = frozenset({"stock", "etf", "future"})
 
     def __init__(self) -> None:
-        self.ib = IB()
+        self.ib = _meter_ib(IB())
         self.host = settings.IBKR_HOST
         self.port = settings.IBKR_PORT
         self.client_id = settings.IBKR_CLIENT_ID

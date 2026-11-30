@@ -3,8 +3,11 @@
 import asyncio
 import logging
 import math
+from collections import deque
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
+from time import monotonic
 from typing import Any
 
 from app.market_hours import ET, as_utc
@@ -45,6 +48,82 @@ redis.call('SET', KEYS[1], used, 'EX', ARGV[2])
 redis.call('SET', KEYS[2], '1', 'EX', ARGV[2])
 return used
 """
+
+
+class PacerExhausted(Exception):
+    """No request slot is free within the maximum wait."""
+
+    def __init__(self, wait_needed: float, max_wait: float) -> None:
+        super().__init__(
+            f"next request slot in {wait_needed:.3f}s exceeds max wait {max_wait:.3f}s"
+        )
+        self.wait_needed = wait_needed
+        self.max_wait = max_wait
+
+
+class RequestPacer:
+    """Per-second and per-minute request pacing with bounded, FIFO waiting.
+
+    ``acquire`` reserves the earliest slot that respects both limits. Slots are
+    handed out in arrival order, and the reservation is atomic (no await between
+    check and booking), so callers are served first come, first served without a
+    lock. A caller whose slot lies further away than ``max_wait`` is rejected
+    without booking anything. A limit of 0 disables that window.
+    """
+
+    _WINDOWS = ((1.0, "per_second"), (60.0, "per_minute"))
+
+    def __init__(
+        self,
+        per_second: float,
+        per_minute: float = 0,
+        max_wait: float = 0.0,
+        *,
+        clock: Callable[[], float] = monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
+        self.per_second = per_second
+        self.per_minute = per_minute
+        self.max_wait = max_wait
+        self._clock = clock
+        self._sleep = sleep
+        self._slots: deque[float] = deque()
+
+    def _limits(self) -> list[tuple[float, int]]:
+        limits = []
+        for (window, _), limit in zip(
+            self._WINDOWS, (self.per_second, self.per_minute), strict=True
+        ):
+            if limit > 0:
+                limits.append((window, max(1, int(limit))))
+        return limits
+
+    def reserve(self) -> float:
+        """Book the next slot and return how long the caller has to wait for it."""
+        limits = self._limits()
+        if not limits:
+            return 0.0
+        now = self._clock()
+        horizon = max(window for window, _ in limits)
+        while self._slots and self._slots[0] <= now - horizon:
+            self._slots.popleft()
+
+        slot = max(now, self._slots[-1]) if self._slots else now
+        for window, limit in limits:
+            if len(self._slots) >= limit:
+                slot = max(slot, self._slots[-limit] + window)
+        wait = slot - now
+        if wait > self.max_wait:
+            raise PacerExhausted(wait, self.max_wait)
+        self._slots.append(slot)
+        return wait
+
+    async def acquire(self) -> float:
+        """Wait for a free slot. Returns the seconds waited; raises `PacerExhausted`."""
+        wait = self.reserve()
+        if wait > 0:
+            await self._sleep(wait)
+        return wait
 
 
 @dataclass

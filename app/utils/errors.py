@@ -131,6 +131,14 @@ class ProviderTimeoutError(AppError):
         )
 
 
+class ProviderRateLimitedError(ProviderTimeoutError):
+    """Provider rejected or throttled the call (client-side pacer or upstream 429).
+
+    Keeps the error code of a provider timeout, so clients and store fallbacks treat
+    it as transient; only the metrics tell it apart (status="rate_limited").
+    """
+
+
 class InvalidProviderError(AppError):
     def __init__(self, provider: str, details: dict[str, Any] | None = None):
         super().__init__(

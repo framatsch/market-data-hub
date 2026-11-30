@@ -1,0 +1,1135 @@
+{
+ "evaluated_at": "2026-11-30T18:05:44Z",
+ "window": "24h",
+ "effective_window_start": "2026-11-30T08:02:00Z",
+ "datasource": {
+  "name": "VictoriaMetrics",
+  "uid": "P4169E866C3094E38"
+ },
+ "access_path": "port-forward",
+ "app_version": "1.9.0",
+ "catalogue_version": "1a45afa8fe188d384967bcab52505e62e4337e97",
+ "route_label_source": "exported_endpoint",
+ "notes": [
+  "Collected via kubectl port-forward; cross-checked through the Grafana datasource proxy (identical values), see baseline.md.",
+  "Label exported_endpoint is stored as route.",
+  "history_store_reads_by_result: result labels restored from sorted order (collector dropped them).",
+  "rate limits, concurrent misses and DB pool wait had no series at baseline time (absent=true).",
+  "Raw collector output: openspec/changes/optimize-data-latency-observability/baseline/."
+ ],
+ "results": {
+  "active_minutes": {
+   "query": "count_over_time((sum(increase(mdh_data_requests_total[1m])) > 0)[24h:1m])",
+   "values": [
+    {
+     "labels": {},
+     "value": 17.0,
+     "samples": 17.0
+    }
+   ]
+  },
+  "avg_rps": {
+   "query": "sum(rate(mdh_data_requests_total[24h]))",
+   "values": [
+    {
+     "labels": {},
+     "value": 0.009641203703703704,
+     "samples": 0.009641203703703704
+    }
+   ]
+  },
+  "concurrent_misses": {
+   "query": "sum by (route) (increase(mdh_cache_concurrent_miss_total[{{window}}]))",
+   "values": [],
+   "absent": true
+  },
+  "data_count_by_route_source": {
+   "query": "sum by (exported_endpoint, source) (increase(mdh_data_request_duration_seconds_count[24h])) > 0",
+   "values": [
+    {
+     "labels": {
+      "route": "companies:earnings",
+      "source": "postgres"
+     },
+     "value": 6.0,
+     "samples": 6.0
+    },
+    {
+     "labels": {
+      "route": "companies:earnings",
+      "source": "postgres+provider"
+     },
+     "value": 2.0,
+     "samples": 2.0
+    },
+    {
+     "labels": {
+      "route": "companies:profile",
+      "source": "provider"
+     },
+     "value": 13.0,
+     "samples": 13.0
+    },
+    {
+     "labels": {
+      "route": "companies:profile",
+      "source": "redis"
+     },
+     "value": 73.0,
+     "samples": 73.0
+    },
+    {
+     "labels": {
+      "route": "earnings:next",
+      "source": "postgres"
+     },
+     "value": 11.0,
+     "samples": 11.0
+    },
+    {
+     "labels": {
+      "route": "earnings:next",
+      "source": "postgres+provider"
+     },
+     "value": 2.0,
+     "samples": 2.0
+    },
+    {
+     "labels": {
+      "route": "earnings:next",
+      "source": "provider"
+     },
+     "value": 4.0,
+     "samples": 4.0
+    },
+    {
+     "labels": {
+      "route": "earnings:next",
+      "source": "redis"
+     },
+     "value": 1.0,
+     "samples": 1.0
+    },
+    {
+     "labels": {
+      "route": "options:chain",
+      "source": "provider"
+     },
+     "value": 242.0,
+     "samples": 242.0
+    },
+    {
+     "labels": {
+      "route": "options:chain",
+      "source": "redis"
+     },
+     "value": 166.0,
+     "samples": 166.0
+    },
+    {
+     "labels": {
+      "route": "prices:history",
+      "source": "postgres"
+     },
+     "value": 17.0,
+     "samples": 17.0
+    },
+    {
+     "labels": {
+      "route": "prices:history",
+      "source": "postgres+provider"
+     },
+     "value": 192.0,
+     "samples": 192.0
+    },
+    {
+     "labels": {
+      "route": "prices:history",
+      "source": "provider"
+     },
+     "value": 1.0,
+     "samples": 1.0
+    },
+    {
+     "labels": {
+      "route": "volatility:history",
+      "source": "postgres"
+     },
+     "value": 6.0,
+     "samples": 6.0
+    },
+    {
+     "labels": {
+      "route": "volatility:history",
+      "source": "postgres+provider"
+     },
+     "value": 2.0,
+     "samples": 2.0
+    },
+    {
+     "labels": {
+      "route": "volatility:stats",
+      "source": "postgres"
+     },
+     "value": 12.0,
+     "samples": 12.0
+    },
+    {
+     "labels": {
+      "route": "volatility:stats",
+      "source": "postgres+provider"
+     },
+     "value": 4.0,
+     "samples": 4.0
+    },
+    {
+     "labels": {
+      "route": "volatility:stats",
+      "source": "redis"
+     },
+     "value": 77.0,
+     "samples": 77.0
+    }
+   ]
+  },
+  "data_count_by_source": {
+   "query": "sum by (source) (increase(mdh_data_requests_total[24h]))",
+   "values": [
+    {
+     "labels": {
+      "source": "postgres"
+     },
+     "value": 54.0,
+     "samples": 54.0
+    },
+    {
+     "labels": {
+      "source": "postgres+provider"
+     },
+     "value": 202.0,
+     "samples": 202.0
+    },
+    {
+     "labels": {
+      "source": "provider"
+     },
+     "value": 260.0,
+     "samples": 260.0
+    },
+    {
+     "labels": {
+      "source": "redis"
+     },
+     "value": 317.0,
+     "samples": 317.0
+    }
+   ]
+  },
+  "data_count_total": {
+   "query": "sum(increase(mdh_data_requests_total[24h]))",
+   "values": [
+    {
+     "labels": {},
+     "value": 833.0,
+     "samples": 833.0
+    }
+   ]
+  },
+  "data_hit_ratio": {
+   "query": "sum(increase(mdh_data_requests_total{source=\"redis\"}[24h])) / sum(increase(mdh_data_requests_total[24h]))",
+   "values": [
+    {
+     "labels": {},
+     "value": 0.38055222088835533,
+     "samples": 833.0
+    }
+   ]
+  },
+  "data_hit_ratio_by_route": {
+   "query": "sum by (exported_endpoint) (increase(mdh_data_requests_total{source=\"redis\"}[24h])) / sum by (exported_endpoint) (increase(mdh_data_requests_total[24h]))",
+   "values": [
+    {
+     "labels": {
+      "route": "companies:profile"
+     },
+     "value": 0.8488372093023255,
+     "samples": 86.0
+    },
+    {
+     "labels": {
+      "route": "earnings:next"
+     },
+     "value": 0.05555555555555555,
+     "samples": 18.0
+    },
+    {
+     "labels": {
+      "route": "options:chain"
+     },
+     "value": 0.4068627450980392,
+     "samples": 408.0
+    },
+    {
+     "labels": {
+      "route": "prices:history"
+     },
+     "value": 0.0,
+     "samples": 210.0
+    },
+    {
+     "labels": {
+      "route": "volatility:stats"
+     },
+     "value": 0.8279569892473119,
+     "samples": 93.0
+    }
+   ]
+  },
+  "data_mean_by_source": {
+   "query": "sum by (source) (increase(mdh_data_request_duration_seconds_sum[24h])) / sum by (source) (increase(mdh_data_request_duration_seconds_count[24h]))",
+   "values": [
+    {
+     "labels": {
+      "source": "postgres"
+     },
+     "value": 0.3300844615784132,
+     "samples": 54.0
+    },
+    {
+     "labels": {
+      "source": "postgres+provider"
+     },
+     "value": 1.0568142585495046,
+     "samples": 202.0
+    },
+    {
+     "labels": {
+      "source": "provider"
+     },
+     "value": 0.6337222198384339,
+     "samples": 260.0
+    },
+    {
+     "labels": {
+      "source": "redis"
+     },
+     "value": 0.02108329881360473,
+     "samples": 317.0
+    }
+   ]
+  },
+  "data_p50_by_source": {
+   "query": "histogram_quantile(0.5, sum by (le, source) (rate(mdh_data_request_duration_seconds_bucket[24h])))",
+   "values": [
+    {
+     "labels": {
+      "source": "postgres"
+     },
+     "value": 0.11428571428571431,
+     "samples": 54.0
+    },
+    {
+     "labels": {
+      "source": "postgres+provider"
+     },
+     "value": 0.8321428571428571,
+     "samples": 202.0
+    },
+    {
+     "labels": {
+      "source": "provider"
+     },
+     "value": 0.53125,
+     "samples": 260.0
+    },
+    {
+     "labels": {
+      "source": "redis"
+     },
+     "value": 0.004253472222222223,
+     "samples": 317.0
+    }
+   ]
+  },
+  "data_p95_by_route_source": {
+   "query": "histogram_quantile(0.95, sum by (le, exported_endpoint, source) (rate(mdh_data_request_duration_seconds_bucket[24h])))",
+   "values": [
+    {
+     "labels": {
+      "route": "companies:earnings",
+      "source": "postgres"
+     },
+     "value": 0.2049999999999999,
+     "samples": 6.0
+    },
+    {
+     "labels": {
+      "route": "companies:earnings",
+      "source": "postgres+provider"
+     },
+     "value": 4.75,
+     "samples": 2.0
+    },
+    {
+     "labels": {
+      "route": "companies:profile",
+      "source": "provider"
+     },
+     "value": 4.59375,
+     "samples": 13.0
+    },
+    {
+     "labels": {
+      "route": "companies:profile",
+      "source": "redis"
+     },
+     "value": 0.03312499999999999,
+     "samples": 73.0
+    },
+    {
+     "labels": {
+      "route": "earnings:next",
+      "source": "postgres"
+     },
+     "value": 0.22249999999999998,
+     "samples": 11.0
+    },
+    {
+     "labels": {
+      "route": "earnings:next",
+      "source": "postgres+provider"
+     },
+     "value": 28.0,
+     "samples": 2.0
+    },
+    {
+     "labels": {
+      "route": "earnings:next",
+      "source": "provider"
+     },
+     "value": 0.45,
+     "samples": 4.0
+    },
+    {
+     "labels": {
+      "route": "earnings:next",
+      "source": "redis"
+     },
+     "value": 0.002425,
+     "samples": 1.0
+    },
+    {
+     "labels": {
+      "route": "options:chain",
+      "source": "provider"
+     },
+     "value": 1.4899999999999982,
+     "samples": 242.0
+    },
+    {
+     "labels": {
+      "route": "options:chain",
+      "source": "redis"
+     },
+     "value": 0.09500000000000003,
+     "samples": 166.0
+    },
+    {
+     "labels": {
+      "route": "prices:history",
+      "source": "postgres"
+     },
+     "value": 1.2249999999999983,
+     "samples": 17.0
+    },
+    {
+     "labels": {
+      "route": "prices:history",
+      "source": "postgres+provider"
+     },
+     "value": 2.2285714285714278,
+     "samples": 192.0
+    },
+    {
+     "labels": {
+      "route": "prices:history",
+      "source": "provider"
+     },
+     "value": 4.875,
+     "samples": 1.0
+    },
+    {
+     "labels": {
+      "route": "prices:history",
+      "source": "redis"
+     },
+     "value": 0.0478125,
+     "samples": null
+    },
+    {
+     "labels": {
+      "route": "volatility:history",
+      "source": "postgres"
+     },
+     "value": 0.8499999999999996,
+     "samples": 6.0
+    },
+    {
+     "labels": {
+      "route": "volatility:history",
+      "source": "postgres+provider"
+     },
+     "value": 9.5,
+     "samples": 2.0
+    },
+    {
+     "labels": {
+      "route": "volatility:stats",
+      "source": "postgres"
+     },
+     "value": 0.34999999999999987,
+     "samples": 12.0
+    },
+    {
+     "labels": {
+      "route": "volatility:stats",
+      "source": "postgres+provider"
+     },
+     "value": 4.75,
+     "samples": 4.0
+    },
+    {
+     "labels": {
+      "route": "volatility:stats",
+      "source": "redis"
+     },
+     "value": 0.06437499999999993,
+     "samples": 77.0
+    }
+   ]
+  },
+  "data_p95_by_source": {
+   "query": "histogram_quantile(0.95, sum by (le, source) (rate(mdh_data_request_duration_seconds_bucket[24h])))",
+   "values": [
+    {
+     "labels": {
+      "source": "postgres"
+     },
+     "value": 0.5999999999999995,
+     "samples": 54.0
+    },
+    {
+     "labels": {
+      "source": "postgres+provider"
+     },
+     "value": 2.431521739130436,
+     "samples": 202.0
+    },
+    {
+     "labels": {
+      "source": "provider"
+     },
+     "value": 2.0,
+     "samples": 260.0
+    },
+    {
+     "labels": {
+      "source": "redis"
+     },
+     "value": 0.04528225806451611,
+     "samples": 317.0
+    }
+   ]
+  },
+  "data_p99_by_source": {
+   "query": "histogram_quantile(0.99, sum by (le, source) (rate(mdh_data_request_duration_seconds_bucket[24h])))",
+   "values": [
+    {
+     "labels": {
+      "source": "postgres"
+     },
+     "value": 1.7200000000000073,
+     "samples": 54.0
+    },
+    {
+     "labels": {
+      "source": "postgres+provider"
+     },
+     "value": 4.991666666666674,
+     "samples": 202.0
+    },
+    {
+     "labels": {
+      "source": "provider"
+     },
+     "value": 4.0714285714285765,
+     "samples": 260.0
+    },
+    {
+     "labels": {
+      "source": "redis"
+     },
+     "value": 0.19056249999999975,
+     "samples": 317.0
+    }
+   ]
+  },
+  "db_count": {
+   "query": "sum by (operation) (increase(mdh_db_operation_duration_seconds_count[24h]))",
+   "values": [
+    {
+     "labels": {
+      "operation": "read"
+     },
+     "value": 663.0,
+     "samples": 663.0
+    },
+    {
+     "labels": {
+      "operation": "write"
+     },
+     "value": 460.0,
+     "samples": 460.0
+    }
+   ]
+  },
+  "db_count_total": {
+   "query": "derived from db_count",
+   "values": [
+    {
+     "labels": {},
+     "value": 1123.0,
+     "samples": 1123.0
+    }
+   ]
+  },
+  "db_error_ratio": {
+   "query": "(sum(increase(mdh_db_operation_duration_seconds_count{status=\"error\"}[24h])) or vector(0)) / sum(increase(mdh_db_operation_duration_seconds_count[24h]))",
+   "values": [
+    {
+     "labels": {},
+     "value": 0.0,
+     "samples": 1123.0
+    }
+   ]
+  },
+  "db_p50": {
+   "query": "histogram_quantile(0.5, sum by (le, operation) (rate(mdh_db_operation_duration_seconds_bucket{status=\"ok\"}[24h])))",
+   "values": [
+    {
+     "labels": {
+      "operation": "read"
+     },
+     "value": 0.012984693877551023,
+     "samples": 663.0
+    },
+    {
+     "labels": {
+      "operation": "write"
+     },
+     "value": 0.01828947368421053,
+     "samples": 460.0
+    }
+   ]
+  },
+  "db_p95": {
+   "query": "histogram_quantile(0.95, sum by (le, operation) (rate(mdh_db_operation_duration_seconds_bucket{status=\"ok\"}[24h])))",
+   "values": [
+    {
+     "labels": {
+      "operation": "read"
+     },
+     "value": 0.2083823529411765,
+     "samples": 663.0
+    },
+    {
+     "labels": {
+      "operation": "write"
+     },
+     "value": 0.21666666666666656,
+     "samples": 460.0
+    }
+   ]
+  },
+  "db_p99": {
+   "query": "histogram_quantile(0.99, sum by (le, operation) (rate(mdh_db_operation_duration_seconds_bucket{status=\"ok\"}[24h])))",
+   "values": [
+    {
+     "labels": {
+      "operation": "read"
+     },
+     "value": 0.43191176470588266,
+     "samples": 663.0
+    },
+    {
+     "labels": {
+      "operation": "write"
+     },
+     "value": 0.4,
+     "samples": 460.0
+    }
+   ]
+  },
+  "db_pool_wait_count": {
+   "query": "sum(increase(mdh_db_pool_wait_seconds_count[{{window}}]))",
+   "values": [],
+   "absent": true
+  },
+  "db_pool_wait_p95": {
+   "query": "histogram_quantile(0.95, sum by (le) (rate(mdh_db_pool_wait_seconds_bucket[{{window}}])))",
+   "values": [],
+   "absent": true
+  },
+  "history_store_reads_by_result": {
+   "query": "sum by (result) (increase(mdh_history_store_reads_total[24h])) > 0",
+   "values": [
+    {
+     "labels": {
+      "result": "backfill"
+     },
+     "value": 4.0,
+     "samples": 4.0
+    },
+    {
+     "labels": {
+      "result": "reload"
+     },
+     "value": 1.0,
+     "samples": 1.0
+    },
+    {
+     "labels": {
+      "result": "stale"
+     },
+     "value": 13.0,
+     "samples": 13.0
+    },
+    {
+     "labels": {
+      "result": "store"
+     },
+     "value": 24.0,
+     "samples": 24.0
+    },
+    {
+     "labels": {
+      "result": "tail_sync"
+     },
+     "value": 195.0,
+     "samples": 195.0
+    }
+   ]
+  },
+  "loki_request_completed_count": {
+   "query": null,
+   "values": [
+    {
+     "labels": {},
+     "value": 0.0,
+     "samples": 0.0
+    }
+   ],
+   "source": "baseline.md section 6 (checked manually via Loki)"
+  },
+  "peak_rps_1m": {
+   "query": "max_over_time(sum(rate(mdh_data_requests_total[1m]))[24h:1m])",
+   "values": [
+    {
+     "labels": {},
+     "value": 6.183333333333334,
+     "samples": 6.183333333333334
+    }
+   ]
+  },
+  "provider_calls": {
+   "query": "sum by (provider, operation, status) (increase(mdh_provider_request_duration_seconds_count[24h])) > 0",
+   "values": [
+    {
+     "labels": {
+      "operation": "get_company_profile",
+      "provider": "lseg",
+      "status": "success"
+     },
+     "value": 10.0,
+     "samples": 10.0
+    },
+    {
+     "labels": {
+      "operation": "get_earnings_for_date",
+      "provider": "earningsapi",
+      "status": "success"
+     },
+     "value": 8.0,
+     "samples": 8.0
+    },
+    {
+     "labels": {
+      "operation": "get_earnings_history",
+      "provider": "financialdatasets",
+      "status": "success"
+     },
+     "value": 2.0,
+     "samples": 2.0
+    },
+    {
+     "labels": {
+      "operation": "get_historical_prices",
+      "provider": "schwab",
+      "status": "not_found"
+     },
+     "value": 9.0,
+     "samples": 9.0
+    },
+    {
+     "labels": {
+      "operation": "get_historical_prices",
+      "provider": "schwab",
+      "status": "success"
+     },
+     "value": 194.0,
+     "samples": 194.0
+    },
+    {
+     "labels": {
+      "operation": "get_historical_prices",
+      "provider": "schwab",
+      "status": "timeout"
+     },
+     "value": 12.0,
+     "samples": 12.0
+    },
+    {
+     "labels": {
+      "operation": "get_implied_volatility_history",
+      "provider": "lseg",
+      "status": "not_found"
+     },
+     "value": 3.0,
+     "samples": 3.0
+    },
+    {
+     "labels": {
+      "operation": "get_implied_volatility_history",
+      "provider": "lseg",
+      "status": "success"
+     },
+     "value": 5.0,
+     "samples": 5.0
+    },
+    {
+     "labels": {
+      "operation": "get_option_chain",
+      "provider": "schwab",
+      "status": "success"
+     },
+     "value": 242.0,
+     "samples": 242.0
+    },
+    {
+     "labels": {
+      "operation": "get_symbol_earnings",
+      "provider": "earningsapi",
+      "status": "success"
+     },
+     "value": 4.0,
+     "samples": 4.0
+    }
+   ]
+  },
+  "provider_calls_total": {
+   "query": "derived from provider_calls",
+   "values": [
+    {
+     "labels": {
+      "provider": "earningsapi"
+     },
+     "value": 12.0,
+     "samples": 12.0
+    },
+    {
+     "labels": {
+      "provider": "financialdatasets"
+     },
+     "value": 2.0,
+     "samples": 2.0
+    },
+    {
+     "labels": {
+      "provider": "lseg"
+     },
+     "value": 18.0,
+     "samples": 18.0
+    },
+    {
+     "labels": {
+      "provider": "schwab"
+     },
+     "value": 457.0,
+     "samples": 457.0
+    }
+   ]
+  },
+  "provider_error_ratio": {
+   "query": "sum by (provider) (increase(mdh_provider_request_duration_seconds_count{status=~\"error|timeout\"}[24h])) / sum by (provider) (increase(mdh_provider_request_duration_seconds_count[24h]))",
+   "values": [
+    {
+     "labels": {
+      "provider": "schwab"
+     },
+     "value": 0.0262582056892779,
+     "samples": 457.0
+    }
+   ]
+  },
+  "provider_error_ratio_total": {
+   "query": "(sum(increase(mdh_provider_request_duration_seconds_count{status=~\"error|timeout\"}[24h])) or vector(0)) / sum(increase(mdh_provider_request_duration_seconds_count[24h]))",
+   "values": [
+    {
+     "labels": {},
+     "value": 0.024539877300613498,
+     "samples": 489.0
+    }
+   ]
+  },
+  "provider_p50": {
+   "query": "histogram_quantile(0.5, sum by (le, provider) (rate(mdh_provider_request_duration_seconds_bucket{status=\"success\"}[24h])))",
+   "values": [
+    {
+     "labels": {
+      "provider": "earningsapi"
+     },
+     "value": 1.6818181818181819,
+     "samples": 12.0
+    },
+    {
+     "labels": {
+      "provider": "financialdatasets"
+     },
+     "value": 2.5,
+     "samples": 2.0
+    },
+    {
+     "labels": {
+      "provider": "lseg"
+     },
+     "value": 2.25,
+     "samples": 15.0
+    },
+    {
+     "labels": {
+      "provider": "schwab"
+     },
+     "value": 0.45185185185185184,
+     "samples": 436.0
+    }
+   ]
+  },
+  "provider_p95": {
+   "query": "histogram_quantile(0.95, sum by (le, provider) (rate(mdh_provider_request_duration_seconds_bucket{status=\"success\"}[24h])))",
+   "values": [
+    {
+     "labels": {
+      "provider": "earningsapi"
+     },
+     "value": 2.418181818181818,
+     "samples": 12.0
+    },
+    {
+     "labels": {
+      "provider": "financialdatasets"
+     },
+     "value": 4.75,
+     "samples": 2.0
+    },
+    {
+     "labels": {
+      "provider": "lseg"
+     },
+     "value": 6.250000000000003,
+     "samples": 15.0
+    },
+    {
+     "labels": {
+      "provider": "schwab"
+     },
+     "value": 1.311999999999994,
+     "samples": 436.0
+    }
+   ]
+  },
+  "provider_p99": {
+   "query": "histogram_quantile(0.99, sum by (le, provider) (rate(mdh_provider_request_duration_seconds_bucket{status=\"success\"}[24h])))",
+   "values": [
+    {
+     "labels": {
+      "provider": "earningsapi"
+     },
+     "value": 2.4836363636363634,
+     "samples": 12.0
+    },
+    {
+     "labels": {
+      "provider": "financialdatasets"
+     },
+     "value": 4.95,
+     "samples": 2.0
+    },
+    {
+     "labels": {
+      "provider": "lseg"
+     },
+     "value": 9.250000000000005,
+     "samples": 15.0
+    },
+    {
+     "labels": {
+      "provider": "schwab"
+     },
+     "value": 2.3583999999999987,
+     "samples": 436.0
+    }
+   ]
+  },
+  "provider_rate_limits": {
+   "query": "sum by (provider) (increase(mdh_provider_rate_limits_total[{{window}}]))",
+   "values": [],
+   "absent": true
+  },
+  "provider_success_count": {
+   "query": "derived from provider_calls (status=success)",
+   "values": [
+    {
+     "labels": {
+      "provider": "earningsapi"
+     },
+     "value": 12.0,
+     "samples": 12.0
+    },
+    {
+     "labels": {
+      "provider": "financialdatasets"
+     },
+     "value": 2.0,
+     "samples": 2.0
+    },
+    {
+     "labels": {
+      "provider": "lseg"
+     },
+     "value": 15.0,
+     "samples": 15.0
+    },
+    {
+     "labels": {
+      "provider": "schwab"
+     },
+     "value": 436.0,
+     "samples": 436.0
+    }
+   ]
+  },
+  "provider_upstream_attempts": {
+   "query": "sum by (provider) (increase(mdh_provider_upstream_requests_total[24h]))",
+   "values": [
+    {
+     "labels": {
+      "provider": "earningsapi"
+     },
+     "value": 12.0,
+     "samples": 12.0
+    },
+    {
+     "labels": {
+      "provider": "financialdatasets"
+     },
+     "value": 7.0,
+     "samples": 7.0
+    },
+    {
+     "labels": {
+      "provider": "ibkrweb"
+     },
+     "value": 617.0,
+     "samples": 617.0
+    }
+   ]
+  },
+  "redis_count": {
+   "query": "sum by (operation) (increase(mdh_cache_operation_duration_seconds_count[24h]))",
+   "values": [
+    {
+     "labels": {
+      "operation": "read"
+     },
+     "value": 822.0,
+     "samples": 822.0
+    },
+    {
+     "labels": {
+      "operation": "write"
+     },
+     "value": 479.0,
+     "samples": 479.0
+    }
+   ]
+  },
+  "redis_count_total": {
+   "query": "derived from redis_count",
+   "values": [
+    {
+     "labels": {},
+     "value": 1301.0,
+     "samples": 1301.0
+    }
+   ]
+  },
+  "redis_error_ratio": {
+   "query": "(sum(increase(mdh_cache_operation_duration_seconds_count{status=\"error\"}[24h])) or vector(0)) / sum(increase(mdh_cache_operation_duration_seconds_count[24h]))",
+   "values": [
+    {
+     "labels": {},
+     "value": 0.0,
+     "samples": 1301.0
+    }
+   ]
+  },
+  "redis_p95": {
+   "query": "histogram_quantile(0.95, sum by (le, operation) (rate(mdh_cache_operation_duration_seconds_bucket{status=\"ok\"}[24h])))",
+   "values": [
+    {
+     "labels": {
+      "operation": "read"
+     },
+     "value": 0.030416666666666568,
+     "samples": 822.0
+    },
+    {
+     "labels": {
+      "operation": "write"
+     },
+     "value": 0.0719531249999999,
+     "samples": 479.0
+    }
+   ]
+  },
+  "redis_p99": {
+   "query": "histogram_quantile(0.99, sum by (le, operation) (rate(mdh_cache_operation_duration_seconds_bucket{status=\"ok\"}[24h])))",
+   "values": [
+    {
+     "labels": {
+      "operation": "read"
+     },
+     "value": 0.08912499999999995,
+     "samples": 822.0
+    },
+    {
+     "labels": {
+      "operation": "write"
+     },
+     "value": 0.13024999999999978,
+     "samples": 479.0
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,885 @@
+{
+ "evaluated_at": 1796061946,
+ "window": "7d",
+ "results": {
+  "count_by_source": {
+   "query": "sum by (source) (increase(mdh_data_requests_total[7d]))",
+   "values": [
+    [
+     {
+      "source": "postgres"
+     },
+     54.0
+    ],
+    [
+     {
+      "source": "postgres+provider"
+     },
+     202.0
+    ],
+    [
+     {
+      "source": "provider"
+     },
+     260.0
+    ],
+    [
+     {
+      "source": "redis"
+     },
+     317.0
+    ]
+   ]
+  },
+  "count_total": {
+   "query": "sum(increase(mdh_data_requests_total[7d]))",
+   "values": [
+    [
+     {},
+     833.0
+    ]
+   ]
+  },
+  "redis_hit_ratio": {
+   "query": "sum(increase(mdh_data_requests_total{source=\"redis\"}[7d])) / sum(increase(mdh_data_requests_total[7d]))",
+   "values": [
+    [
+     {},
+     0.38055222088835533
+    ]
+   ]
+  },
+  "p50_by_source": {
+   "query": "histogram_quantile(0.5, sum by (le, source) (rate(mdh_data_request_duration_seconds_bucket[7d])))",
+   "values": [
+    [
+     {
+      "source": "postgres"
+     },
+     0.1142857142857143
+    ],
+    [
+     {
+      "source": "postgres+provider"
+     },
+     0.8321428571428571
+    ],
+    [
+     {
+      "source": "provider"
+     },
+     0.53125
+    ],
+    [
+     {
+      "source": "redis"
+     },
+     0.004253472222222222
+    ]
+   ]
+  },
+  "p95_by_source": {
+   "query": "histogram_quantile(0.95, sum by (le, source) (rate(mdh_data_request_duration_seconds_bucket[7d])))",
+   "values": [
+    [
+     {
+      "source": "postgres"
+     },
+     0.6
+    ],
+    [
+     {
+      "source": "postgres+provider"
+     },
+     2.4315217391304342
+    ],
+    [
+     {
+      "source": "provider"
+     },
+     1.9999999999999982
+    ],
+    [
+     {
+      "source": "redis"
+     },
+     0.0452822580645161
+    ]
+   ]
+  },
+  "p99_by_source": {
+   "query": "histogram_quantile(0.99, sum by (le, source) (rate(mdh_data_request_duration_seconds_bucket[7d])))",
+   "values": [
+    [
+     {
+      "source": "postgres"
+     },
+     1.719999999999993
+    ],
+    [
+     {
+      "source": "postgres+provider"
+     },
+     4.991666666666665
+    ],
+    [
+     {
+      "source": "provider"
+     },
+     4.071428571428569
+    ],
+    [
+     {
+      "source": "redis"
+     },
+     0.19056249999999958
+    ]
+   ]
+  },
+  "mean_by_source": {
+   "query": "sum by (source) (increase(mdh_data_request_duration_seconds_sum[7d])) / sum by (source) (increase(mdh_data_request_duration_seconds_count[7d]))",
+   "values": [
+    [
+     {
+      "source": "postgres"
+     },
+     0.3300844615784132
+    ],
+    [
+     {
+      "source": "postgres+provider"
+     },
+     1.0568142585495046
+    ],
+    [
+     {
+      "source": "provider"
+     },
+     0.6337222198384339
+    ],
+    [
+     {
+      "source": "redis"
+     },
+     0.02108329881360473
+    ]
+   ]
+  },
+  "count_by_endpoint_source": {
+   "query": "sum by (exported_endpoint, source) (increase(mdh_data_request_duration_seconds_count[7d])) > 0",
+   "values": [
+    [
+     {
+      "exported_endpoint": "companies:earnings",
+      "source": "postgres"
+     },
+     6.0
+    ],
+    [
+     {
+      "exported_endpoint": "companies:earnings",
+      "source": "postgres+provider"
+     },
+     2.0
+    ],
+    [
+     {
+      "exported_endpoint": "companies:profile",
+      "source": "provider"
+     },
+     13.0
+    ],
+    [
+     {
+      "exported_endpoint": "companies:profile",
+      "source": "redis"
+     },
+     73.0
+    ],
+    [
+     {
+      "exported_endpoint": "earnings:next",
+      "source": "postgres"
+     },
+     11.0
+    ],
+    [
+     {
+      "exported_endpoint": "earnings:next",
+      "source": "postgres+provider"
+     },
+     2.0
+    ],
+    [
+     {
+      "exported_endpoint": "earnings:next",
+      "source": "provider"
+     },
+     4.0
+    ],
+    [
+     {
+      "exported_endpoint": "earnings:next",
+      "source": "redis"
+     },
+     1.0
+    ],
+    [
+     {
+      "exported_endpoint": "options:chain",
+      "source": "provider"
+     },
+     242.0
+    ],
+    [
+     {
+      "exported_endpoint": "options:chain",
+      "source": "redis"
+     },
+     166.0
+    ],
+    [
+     {
+      "exported_endpoint": "prices:history",
+      "source": "postgres"
+     },
+     17.0
+    ],
+    [
+     {
+      "exported_endpoint": "prices:history",
+      "source": "postgres+provider"
+     },
+     192.0
+    ],
+    [
+     {
+      "exported_endpoint": "prices:history",
+      "source": "provider"
+     },
+     1.0
+    ],
+    [
+     {
+      "exported_endpoint": "volatility:history",
+      "source": "postgres"
+     },
+     6.0
+    ],
+    [
+     {
+      "exported_endpoint": "volatility:history",
+      "source": "postgres+provider"
+     },
+     2.0
+    ],
+    [
+     {
+      "exported_endpoint": "volatility:stats",
+      "source": "postgres"
+     },
+     12.0
+    ],
+    [
+     {
+      "exported_endpoint": "volatility:stats",
+      "source": "postgres+provider"
+     },
+     4.0
+    ],
+    [
+     {
+      "exported_endpoint": "volatility:stats",
+      "source": "redis"
+     },
+     77.0
+    ]
+   ]
+  },
+  "p95_by_endpoint_source": {
+   "query": "histogram_quantile(0.95, sum by (le, exported_endpoint, source) (rate(mdh_data_request_duration_seconds_bucket[7d])))",
+   "values": [
+    [
+     {
+      "exported_endpoint": "companies:earnings",
+      "source": "postgres"
+     },
+     0.20500000000000002
+    ],
+    [
+     {
+      "exported_endpoint": "companies:earnings",
+      "source": "postgres+provider"
+     },
+     4.75
+    ],
+    [
+     {
+      "exported_endpoint": "companies:profile",
+      "source": "provider"
+     },
+     4.59375
+    ],
+    [
+     {
+      "exported_endpoint": "companies:profile",
+      "source": "redis"
+     },
+     0.033125
+    ],
+    [
+     {
+      "exported_endpoint": "earnings:next",
+      "source": "postgres"
+     },
+     0.22249999999999998
+    ],
+    [
+     {
+      "exported_endpoint": "earnings:next",
+      "source": "postgres+provider"
+     },
+     28.0
+    ],
+    [
+     {
+      "exported_endpoint": "earnings:next",
+      "source": "provider"
+     },
+     0.45
+    ],
+    [
+     {
+      "exported_endpoint": "earnings:next",
+      "source": "redis"
+     },
+     0.002425
+    ],
+    [
+     {
+      "exported_endpoint": "options:chain",
+      "source": "provider"
+     },
+     1.49
+    ],
+    [
+     {
+      "exported_endpoint": "options:chain",
+      "source": "redis"
+     },
+     0.095
+    ],
+    [
+     {
+      "exported_endpoint": "prices:history",
+      "source": "postgres"
+     },
+     1.2249999999999963
+    ],
+    [
+     {
+      "exported_endpoint": "prices:history",
+      "source": "postgres+provider"
+     },
+     2.2285714285714286
+    ],
+    [
+     {
+      "exported_endpoint": "prices:history",
+      "source": "provider"
+     },
+     4.875
+    ],
+    [
+     {
+      "exported_endpoint": "prices:history",
+      "source": "redis"
+     },
+     0.04781250000000001
+    ],
+    [
+     {
+      "exported_endpoint": "volatility:history",
+      "source": "postgres"
+     },
+     0.8500000000000001
+    ],
+    [
+     {
+      "exported_endpoint": "volatility:history",
+      "source": "postgres+provider"
+     },
+     9.5
+    ],
+    [
+     {
+      "exported_endpoint": "volatility:stats",
+      "source": "postgres"
+     },
+     0.3500000000000002
+    ],
+    [
+     {
+      "exported_endpoint": "volatility:stats",
+      "source": "postgres+provider"
+     },
+     4.75
+    ],
+    [
+     {
+      "exported_endpoint": "volatility:stats",
+      "source": "redis"
+     },
+     0.06437499999999992
+    ]
+   ]
+  },
+  "hit_ratio_by_endpoint": {
+   "query": "sum by (exported_endpoint) (increase(mdh_data_requests_total{source=\"redis\"}[7d])) / sum by (exported_endpoint) (increase(mdh_data_requests_total[7d]))",
+   "values": [
+    [
+     {
+      "exported_endpoint": "companies:profile"
+     },
+     0.8488372093023255
+    ],
+    [
+     {
+      "exported_endpoint": "earnings:next"
+     },
+     0.05555555555555555
+    ],
+    [
+     {
+      "exported_endpoint": "options:chain"
+     },
+     0.4068627450980392
+    ],
+    [
+     {
+      "exported_endpoint": "prices:history"
+     },
+     0.0
+    ],
+    [
+     {
+      "exported_endpoint": "volatility:stats"
+     },
+     0.8279569892473119
+    ]
+   ]
+  },
+  "provider_calls": {
+   "query": "sum by (provider, operation, status) (increase(mdh_provider_request_duration_seconds_count[7d])) > 0",
+   "values": [
+    [
+     {
+      "operation": "get_company_profile",
+      "provider": "lseg",
+      "status": "success"
+     },
+     10.0
+    ],
+    [
+     {
+      "operation": "get_earnings_for_date",
+      "provider": "earningsapi",
+      "status": "success"
+     },
+     8.0
+    ],
+    [
+     {
+      "operation": "get_earnings_history",
+      "provider": "financialdatasets",
+      "status": "success"
+     },
+     2.0
+    ],
+    [
+     {
+      "operation": "get_historical_prices",
+      "provider": "schwab",
+      "status": "not_found"
+     },
+     9.0
+    ],
+    [
+     {
+      "operation": "get_historical_prices",
+      "provider": "schwab",
+      "status": "success"
+     },
+     194.0
+    ],
+    [
+     {
+      "operation": "get_historical_prices",
+      "provider": "schwab",
+      "status": "timeout"
+     },
+     12.0
+    ],
+    [
+     {
+      "operation": "get_implied_volatility_history",
+      "provider": "lseg",
+      "status": "not_found"
+     },
+     3.0
+    ],
+    [
+     {
+      "operation": "get_implied_volatility_history",
+      "provider": "lseg",
+      "status": "success"
+     },
+     5.0
+    ],
+    [
+     {
+      "operation": "get_option_chain",
+      "provider": "schwab",
+      "status": "success"
+     },
+     242.0
+    ],
+    [
+     {
+      "operation": "get_symbol_earnings",
+      "provider": "earningsapi",
+      "status": "success"
+     },
+     4.0
+    ]
+   ]
+  },
+  "provider_p50": {
+   "query": "histogram_quantile(0.5, sum by (le, provider) (rate(mdh_provider_request_duration_seconds_bucket{status=\"success\"}[7d])))",
+   "values": [
+    [
+     {
+      "provider": "earningsapi"
+     },
+     1.6818181818181819
+    ],
+    [
+     {
+      "provider": "financialdatasets"
+     },
+     2.5
+    ],
+    [
+     {
+      "provider": "lseg"
+     },
+     2.25
+    ],
+    [
+     {
+      "provider": "schwab"
+     },
+     0.45185185185185184
+    ]
+   ]
+  },
+  "provider_p95": {
+   "query": "histogram_quantile(0.95, sum by (le, provider) (rate(mdh_provider_request_duration_seconds_bucket{status=\"success\"}[7d])))",
+   "values": [
+    [
+     {
+      "provider": "earningsapi"
+     },
+     2.418181818181818
+    ],
+    [
+     {
+      "provider": "financialdatasets"
+     },
+     4.75
+    ],
+    [
+     {
+      "provider": "lseg"
+     },
+     6.249999999999997
+    ],
+    [
+     {
+      "provider": "schwab"
+     },
+     1.3120000000000003
+    ]
+   ]
+  },
+  "provider_p99": {
+   "query": "histogram_quantile(0.99, sum by (le, provider) (rate(mdh_provider_request_duration_seconds_bucket{status=\"success\"}[7d])))",
+   "values": [
+    [
+     {
+      "provider": "earningsapi"
+     },
+     2.4836363636363634
+    ],
+    [
+     {
+      "provider": "financialdatasets"
+     },
+     4.949999999999999
+    ],
+    [
+     {
+      "provider": "lseg"
+     },
+     9.250000000000004
+    ],
+    [
+     {
+      "provider": "schwab"
+     },
+     2.358399999999999
+    ]
+   ]
+  },
+  "provider_error_ratio_total": {
+   "query": "(sum(increase(mdh_provider_request_duration_seconds_count{status=~\"error|timeout\"}[7d])) or vector(0)) / sum(increase(mdh_provider_request_duration_seconds_count[7d]))",
+   "values": [
+    [
+     {},
+     0.024539877300613498
+    ]
+   ]
+  },
+  "provider_error_ratio": {
+   "query": "sum by (provider) (increase(mdh_provider_request_duration_seconds_count{status=~\"error|timeout\"}[7d])) / sum by (provider) (increase(mdh_provider_request_duration_seconds_count[7d]))",
+   "values": [
+    [
+     {
+      "provider": "schwab"
+     },
+     0.0262582056892779
+    ]
+   ]
+  },
+  "db_count": {
+   "query": "sum by (operation) (increase(mdh_db_operation_duration_seconds_count[7d]))",
+   "values": [
+    [
+     {
+      "operation": "read"
+     },
+     663.0
+    ],
+    [
+     {
+      "operation": "write"
+     },
+     460.0
+    ]
+   ]
+  },
+  "db_p50": {
+   "query": "histogram_quantile(0.5, sum by (le, operation) (rate(mdh_db_operation_duration_seconds_bucket{status=\"ok\"}[7d])))",
+   "values": [
+    [
+     {
+      "operation": "read"
+     },
+     0.012984693877551015
+    ],
+    [
+     {
+      "operation": "write"
+     },
+     0.01828947368421053
+    ]
+   ]
+  },
+  "db_p95": {
+   "query": "histogram_quantile(0.95, sum by (le, operation) (rate(mdh_db_operation_duration_seconds_bucket{status=\"ok\"}[7d])))",
+   "values": [
+    [
+     {
+      "operation": "read"
+     },
+     0.20838235294117613
+    ],
+    [
+     {
+      "operation": "write"
+     },
+     0.21666666666666673
+    ]
+   ]
+  },
+  "db_p99": {
+   "query": "histogram_quantile(0.99, sum by (le, operation) (rate(mdh_db_operation_duration_seconds_bucket{status=\"ok\"}[7d])))",
+   "values": [
+    [
+     {
+      "operation": "read"
+     },
+     0.43191176470588155
+    ],
+    [
+     {
+      "operation": "write"
+     },
+     0.40000000000000163
+    ]
+   ]
+  },
+  "db_error_ratio": {
+   "query": "(sum(increase(mdh_db_operation_duration_seconds_count{status=\"error\"}[7d])) or vector(0)) / sum(increase(mdh_db_operation_duration_seconds_count[7d]))",
+   "values": [
+    [
+     {},
+     0.0
+    ]
+   ]
+  },
+  "redis_count": {
+   "query": "sum by (operation) (increase(mdh_cache_operation_duration_seconds_count[7d]))",
+   "values": [
+    [
+     {
+      "operation": "read"
+     },
+     822.0
+    ],
+    [
+     {
+      "operation": "write"
+     },
+     479.0
+    ]
+   ]
+  },
+  "redis_p95": {
+   "query": "histogram_quantile(0.95, sum by (le, operation) (rate(mdh_cache_operation_duration_seconds_bucket{status=\"ok\"}[7d])))",
+   "values": [
+    [
+     {
+      "operation": "read"
+     },
+     0.03041666666666657
+    ],
+    [
+     {
+      "operation": "write"
+     },
+     0.07195312499999995
+    ]
+   ]
+  },
+  "redis_p99": {
+   "query": "histogram_quantile(0.99, sum by (le, operation) (rate(mdh_cache_operation_duration_seconds_bucket{status=\"ok\"}[7d])))",
+   "values": [
+    [
+     {
+      "operation": "read"
+     },
+     0.0891249999999999
+    ],
+    [
+     {
+      "operation": "write"
+     },
+     0.13024999999999917
+    ]
+   ]
+  },
+  "redis_error_ratio": {
+   "query": "(sum(increase(mdh_cache_operation_duration_seconds_count{status=\"error\"}[7d])) or vector(0)) / sum(increase(mdh_cache_operation_duration_seconds_count[7d]))",
+   "values": [
+    [
+     {},
+     0.0
+    ]
+   ]
+  },
+  "history_store_reads": {
+   "query": "sum by (result) (increase(mdh_history_store_reads_total[7d])) > 0",
+   "values": [
+    [
+     {},
+     4.0
+    ],
+    [
+     {},
+     1.0
+    ],
+    [
+     {},
+     13.0
+    ],
+    [
+     {},
+     24.0
+    ],
+    [
+     {},
+     195.0
+    ]
+   ]
+  },
+  "upstream_attempts": {
+   "query": "sum by (provider) (increase(mdh_provider_upstream_requests_total[7d]))",
+   "values": [
+    [
+     {
+      "provider": "earningsapi"
+     },
+     12.0
+    ],
+    [
+     {
+      "provider": "financialdatasets"
+     },
+     7.0
+    ],
+    [
+     {
+      "provider": "ibkrweb"
+     },
+     617.0
+    ]
+   ]
+  },
+  "rate_limits_series": {
+   "query": "count(mdh_provider_rate_limits_total)",
+   "values": []
+  },
+  "concurrent_miss_series": {
+   "query": "count(mdh_cache_concurrent_miss_total)",
+   "values": []
+  },
+  "burst_max_rps_1m": {
+   "query": "max_over_time(sum(rate(mdh_data_requests_total[1m]))[7d:1m])",
+   "values": [
+    [
+     {},
+     6.183333333333334
+    ]
+   ]
+  },
+  "avg_rps": {
+   "query": "sum(rate(mdh_data_requests_total[7d]))",
+   "values": [
+    [
+     {},
+     0.0013773148148148147
+    ]
+   ]
+  },
+  "active_minutes": {
+   "query": "count_over_time((sum(increase(mdh_data_requests_total[1m])) > 0)[7d:1m])",
+   "values": [
+    [
+     {},
+     17.0
+    ]
+   ]
+  }
+ }
+}

@@ -13,6 +13,7 @@ from app.dependencies import get_price_service
 from app.logging_config import JsonRequestFormatter, RequestContextFilter
 from app.main import app
 from app.models.price import PriceQuote
+from app.observability import audit
 from app.observability.metrics import metrics_response, record_request
 from app.observability.middleware import ObservabilityMiddleware
 from app.observability.telemetry import DATA_ROUTES
@@ -33,6 +34,19 @@ def client():
     app.dependency_overrides[get_price_service] = lambda: mock_price_service
     yield TestClient(app)
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def audit_to_capfd(monkeypatch):
+    """Re-create the audit stream lazily so it duplicates the fd 1 capfd captures.
+
+    The audit stream owns a duplicate of fd 1 made on first use; pytest suspends
+    capfd between phases, so the duplicate must be made inside the test body.
+    """
+    monkeypatch.setattr(audit, "_audit_stream", None)
+    yield
+    if audit._audit_stream is not None:
+        audit._audit_stream.close()
 
 
 def audit_lines(output: str) -> list[dict]:
@@ -63,10 +77,10 @@ def test_metrics_label_values_are_sanitized():
     body = metrics_response().decode()
 
     assert 'provider="AAPL"' not in body
-    assert 'endpoint="trading-bot-7"' not in body
+    assert 'route="trading-bot-7"' not in body
     assert 'status_class="3xx"' not in body
     assert 'provider="none"' in body
-    assert 'endpoint="other"' in body
+    assert 'route="other"' in body
     assert 'status_class="5xx"' in body
 
 
@@ -81,13 +95,13 @@ def test_request_updates_metrics_without_high_cardinality_labels(client):
     body = metrics.text
     assert "mdh_http_requests_total" in body
     assert 'provider="lseg"' in body
-    assert 'endpoint="prices"' in body
+    assert 'route="prices"' in body
     assert 'status_class="2xx"' in body
     assert "AAPL" not in body
     assert "trading-bot-7" not in body
 
 
-def test_audit_log_has_required_fields(client, capfd):
+def test_audit_log_has_required_fields(client, capfd, audit_to_capfd):
     capfd.readouterr()
     response = client.get("/prices/AAPL/last?provider=lseg", headers={"X-Client-ID": "trading-bot-7"})
     assert response.status_code == 200
@@ -110,7 +124,7 @@ def test_audit_log_has_required_fields(client, capfd):
     assert "150.00" not in json.dumps(entry)
 
 
-def test_health_and_metrics_are_not_audit_logged(client, capfd):
+def test_health_and_metrics_are_not_audit_logged(client, capfd, audit_to_capfd):
     capfd.readouterr()
 
     assert client.get("/health").status_code == 200
@@ -198,3 +212,45 @@ def test_redact_params_hides_secret_like_query_keys():
     assert redacted["token_json"] == "[REDACTED]"
     assert redacted["value"] == "[REDACTED]"
     assert redacted["password"] == "[REDACTED]"
+
+
+FORBIDDEN_SCRAPE_LABELS = {
+    "endpoint",
+    "job",
+    "instance",
+    "namespace",
+    "pod",
+    "service",
+    "container",
+}
+
+
+def test_metrics_contain_explicit_zero_series_from_startup():
+    body = metrics_response().decode()
+
+    assert 'mdh_provider_rate_limits_total{provider="schwab"} 0.0' in body
+    assert 'mdh_provider_upstream_requests_total{provider="lseg"}' in body
+    assert 'mdh_provider_rate_limits_total{provider="none"}' not in body
+    for route in DATA_ROUTES.values():
+        assert f'mdh_cache_concurrent_miss_total{{route="{route}"}}' in body
+
+
+def test_volatility_earnings_and_market_status_have_own_http_groups():
+    plain = TestClient(app, raise_server_exceptions=False)
+    plain.get("/volatility/AAPL/stats")
+    plain.get("/earnings/next")
+    plain.get("/market-status")
+
+    body = metrics_response().decode()
+    for group in ("volatility", "earnings", "market-status"):
+        assert re.search(
+            rf'mdh_http_requests_total\{{[^}}]*route="{group}"', body
+        ), group
+
+
+def test_no_exported_label_collides_with_scrape_target_labels(client):
+    client.get("/prices/AAPL/last?provider=lseg")
+    body = metrics_response().decode()
+
+    used = set(re.findall(r'[{,]([a-zA-Z_][a-zA-Z0-9_]*)="', body))
+    assert not used & FORBIDDEN_SCRAPE_LABELS

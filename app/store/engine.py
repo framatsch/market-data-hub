@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.ext.asyncio import create_async_engine as _create_async_engine
 
 from app.config import settings
+from app.observability.metrics import DB_POOL_WAIT
 from app.observability.telemetry import span
 
 logger = logging.getLogger(__name__)
@@ -122,8 +123,22 @@ async def session_scope(
     """Transactional session; raises when the store is off (callers use `guarded`)."""
     if _sessions is None:
         raise RuntimeError("History store is not configured")
-    async with span("db", operation), _sessions() as session, session.begin():
-        yield session
+    async with _sessions() as session:
+        # Pool wait is measured separately; the db span starts once a connection is held.
+        waited_from = time.perf_counter()
+        try:
+            await session.connection()
+        except BaseException:
+            async with span("db", operation):  # keep counting connection failures
+                raise
+        DB_POOL_WAIT.observe(time.perf_counter() - waited_from)
+        async with span("db", operation):
+            try:
+                yield session
+                await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
 
 
 def set_session_factory(
@@ -150,7 +165,10 @@ async def setup_store() -> StoreState:
         logger.info("History store disabled (DATABASE_URL not set)")
         return "disabled"
     _engine = _create_async_engine(
-        async_database_url(settings.DATABASE_URL), pool_pre_ping=True, pool_size=5
+        async_database_url(settings.DATABASE_URL),
+        pool_pre_ping=True,
+        pool_size=settings.STORE_POOL_SIZE,
+        max_overflow=settings.STORE_POOL_MAX_OVERFLOW,
     )
     _sessions = async_sessionmaker(_engine, expire_on_commit=False)
     _state = "unavailable"

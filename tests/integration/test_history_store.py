@@ -46,6 +46,9 @@ async def _drop_all(eng):
 def _settings(monkeypatch):
     monkeypatch.setattr(settings, "HISTORY_STORE_RESYNC_SECONDS", 300)
     monkeypatch.setattr(settings, "HISTORY_STORE_OVERLAP_BARS", 5)
+    # The scenarios below exercise the blocking tail synchronisation (also the
+    # rollback mode). Stale-while-revalidate has its own tests further down.
+    monkeypatch.setattr(settings, "HISTORY_STORE_REVALIDATE_IN_BACKGROUND", False)
 
 
 def bar(day: date, close: str = "100", volume: int = 10, provider: str = "ibkr") -> PriceBar:

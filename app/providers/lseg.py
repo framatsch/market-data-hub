@@ -19,6 +19,7 @@ import io
 import logging
 import math
 import re
+import threading
 import time
 from collections import deque
 from collections.abc import Callable
@@ -43,6 +44,7 @@ from app.models.volatility import (
     quantize_iv,
     uniform_tenors,
 )
+from app.observability.metrics import UPSTREAM_REQUESTS
 from app.providers.base import (
     BaseCompanyProvider,
     BasePriceProvider,
@@ -257,6 +259,8 @@ class LSEGProvider(BaseCompanyProvider, BasePriceProvider, BaseVolatilityProvide
         self._session = None
         self._session_created_at: datetime | None = None
         self._session_ttl = timedelta(minutes=55)  # Refresh before 1h expiry
+        # Serialises session creation (worker threads call _get_session concurrently)
+        self._session_lock = threading.Lock()
 
         # RIC conversion cache (ticker -> RIC mapping)
         self._ric_cache: dict[str, tuple[str, datetime]] = {}
@@ -318,30 +322,37 @@ class LSEGProvider(BaseCompanyProvider, BasePriceProvider, BaseVolatilityProvide
                 "details": {"error": error_message},
             }
 
-    def _get_session(self) -> Any:
-        """Get or create Refinitiv session with smart refresh."""
+    def _session_needs_refresh(self) -> bool:
+        """Return whether the current Refinitiv session must be (re)created."""
         now = datetime.now(UTC)
 
-        # Check if session needs refresh
         if self._session is None or self._session_created_at is None:
             logger.debug("Session is None or not created yet, creating new session...")
-            needs_refresh = True
-        elif not self._is_session_open(self._session):
+            return True
+        if not self._is_session_open(self._session):
             logger.info("Refinitiv session is not open, refreshing...")
-            needs_refresh = True
-        elif not self._is_default_session_open():
+            return True
+        if not self._is_default_session_open():
             logger.info("Refinitiv default session is not open, refreshing...")
-            needs_refresh = True
-        elif now - self._session_created_at > self._session_ttl:
-            needs_refresh = True
+            return True
+        if now - self._session_created_at > self._session_ttl:
             logger.info(f"Session TTL exceeded ({self._session_ttl}), refreshing...")
-        else:
-            age = (now - self._session_created_at).total_seconds()
-            logger.debug(f"Session valid, age: {age:.1f}s")
-            needs_refresh = False
+            return True
 
-        if needs_refresh:
-            self._create_session()
+        age = (now - self._session_created_at).total_seconds()
+        logger.debug(f"Session valid, age: {age:.1f}s")
+        return False
+
+    def _get_session(self) -> Any:
+        """Get or create Refinitiv session with smart refresh.
+
+        Session creation is serialised (double-checked): ``_open_session`` captures
+        the process-global stdout/stderr, so concurrent creations must not overlap.
+        """
+        if self._session_needs_refresh():
+            with self._session_lock:
+                if self._session_needs_refresh():
+                    self._create_session()
 
         if (
             self._session is None
@@ -660,6 +671,8 @@ class LSEGProvider(BaseCompanyProvider, BasePriceProvider, BaseVolatilityProvide
                 time.sleep(sleep_time)
 
         self._request_times.append(time.time())
+        # Called once before every SDK data request.
+        UPSTREAM_REQUESTS.labels("lseg").inc()
 
     # ========================================================================
     # Quote Caching

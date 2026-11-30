@@ -1,0 +1,369 @@
+# Core query catalogue of the "MDH – Data Sources & Latency" dashboard
+# (uid mdh-data-sources). Single source of truth for the performance baselines
+# and the `mdh-perf-review` skill. Spec: openspec data-performance-baseline.
+#
+# Conventions
+# - `{{window}}` is replaced by the evaluation window (24h, 7d, ...).
+# - Queries use the label `route`. For windows before the label rename (release A)
+#   the skill / collector re-runs them with `exported_endpoint` instead of `route`
+#   (see `legacy_route_label`).
+# - Quantiles use `rate(...[{{window}}])`: the ratio of buckets is independent of
+#   rate vs. increase, and this form is what the 2026-11-30 baseline used.
+# - `kind: quantile` entries name their sample-count query in `count`.
+#   `min_samples` follows the validity rules (p50 >= 20, p95 >= 50, p99 >= 200).
+# - `datasource`: `metrics` = VictoriaMetrics (`${DS_PROMETHEUS}`), `logs` = Loki.
+
+version: 1
+legacy_route_label: exported_endpoint
+
+# UTC timestamps (RFC 3339) of cut-overs that make windows non-comparable.
+# Filled in when the corresponding release is deployed (tasks 1.5 / 4.9).
+deploy_markers:
+  labels: []   # release A: label endpoint -> route
+  buckets: []  # release B: new histogram bucket layout (D5)
+
+queries:
+  # ---- Data requests (end to end) -------------------------------------------
+  - id: data_count_total
+    datasource: metrics
+    kind: count
+    group_by: []
+    query: 'sum(increase(mdh_data_requests_total[{{window}}]))'
+
+  - id: data_count_by_source
+    datasource: metrics
+    kind: count
+    group_by: [source]
+    query: 'sum by (source) (increase(mdh_data_requests_total[{{window}}]))'
+
+  - id: data_p50_by_source
+    datasource: metrics
+    kind: quantile
+    quantile: 0.5
+    count: data_count_by_source
+    min_samples: 20
+    group_by: [source]
+    query: 'histogram_quantile(0.5, sum by (le, source) (rate(mdh_data_request_duration_seconds_bucket[{{window}}])))'
+
+  - id: data_p95_by_source
+    datasource: metrics
+    kind: quantile
+    quantile: 0.95
+    count: data_count_by_source
+    min_samples: 50
+    group_by: [source]
+    query: 'histogram_quantile(0.95, sum by (le, source) (rate(mdh_data_request_duration_seconds_bucket[{{window}}])))'
+
+  - id: data_p99_by_source
+    datasource: metrics
+    kind: quantile
+    quantile: 0.99
+    count: data_count_by_source
+    min_samples: 200
+    group_by: [source]
+    query: 'histogram_quantile(0.99, sum by (le, source) (rate(mdh_data_request_duration_seconds_bucket[{{window}}])))'
+
+  - id: data_mean_by_source
+    datasource: metrics
+    kind: mean
+    count: data_count_by_source
+    min_samples: 20
+    group_by: [source]
+    query: 'sum by (source) (increase(mdh_data_request_duration_seconds_sum[{{window}}])) / sum by (source) (increase(mdh_data_request_duration_seconds_count[{{window}}]))'
+
+  - id: data_count_by_route_source
+    datasource: metrics
+    kind: count
+    group_by: [route, source]
+    query: 'sum by (route, source) (increase(mdh_data_request_duration_seconds_count[{{window}}])) > 0'
+
+  - id: data_count_by_route
+    datasource: metrics
+    kind: count
+    group_by: [route]
+    query: 'sum by (route) (increase(mdh_data_request_duration_seconds_count[{{window}}])) > 0'
+
+  - id: data_p95_by_route
+    datasource: metrics
+    kind: quantile
+    quantile: 0.95
+    count: data_count_by_route
+    min_samples: 50
+    group_by: [route]
+    query: 'histogram_quantile(0.95, sum by (le, route) (rate(mdh_data_request_duration_seconds_bucket[{{window}}])))'
+
+  - id: data_p50_by_route_source
+    datasource: metrics
+    kind: quantile
+    quantile: 0.5
+    count: data_count_by_route_source
+    min_samples: 20
+    group_by: [route, source]
+    query: 'histogram_quantile(0.5, sum by (le, route, source) (rate(mdh_data_request_duration_seconds_bucket[{{window}}])))'
+
+  - id: data_p95_by_route_source
+    datasource: metrics
+    kind: quantile
+    quantile: 0.95
+    count: data_count_by_route_source
+    min_samples: 50
+    group_by: [route, source]
+    query: 'histogram_quantile(0.95, sum by (le, route, source) (rate(mdh_data_request_duration_seconds_bucket[{{window}}])))'
+
+  - id: data_p99_by_route_source
+    datasource: metrics
+    kind: quantile
+    quantile: 0.99
+    count: data_count_by_route_source
+    min_samples: 200
+    group_by: [route, source]
+    query: 'histogram_quantile(0.99, sum by (le, route, source) (rate(mdh_data_request_duration_seconds_bucket[{{window}}])))'
+
+  - id: data_mean_by_route_source
+    datasource: metrics
+    kind: mean
+    count: data_count_by_route_source
+    min_samples: 20
+    group_by: [route, source]
+    query: 'sum by (route, source) (increase(mdh_data_request_duration_seconds_sum[{{window}}])) / sum by (route, source) (increase(mdh_data_request_duration_seconds_count[{{window}}])) > 0'
+
+  # ---- Cache -----------------------------------------------------------------
+  - id: data_hit_ratio
+    datasource: metrics
+    kind: ratio
+    count: data_count_total
+    group_by: []
+    query: 'sum(increase(mdh_data_requests_total{source="redis"}[{{window}}])) / sum(increase(mdh_data_requests_total[{{window}}]))'
+
+  - id: data_hit_ratio_by_route
+    datasource: metrics
+    kind: ratio
+    count: data_count_by_route_source
+    group_by: [route]
+    query: 'sum by (route) (increase(mdh_data_requests_total{source="redis"}[{{window}}])) / sum by (route) (increase(mdh_data_requests_total[{{window}}]))'
+
+  - id: concurrent_misses
+    datasource: metrics
+    kind: count
+    group_by: [route]
+    query: 'sum by (route) (increase(mdh_cache_concurrent_miss_total[{{window}}]))'
+
+  # ---- Providers -------------------------------------------------------------
+  - id: provider_calls
+    datasource: metrics
+    kind: count
+    group_by: [provider, operation, status]
+    query: 'sum by (provider, operation, status) (increase(mdh_provider_request_duration_seconds_count[{{window}}])) > 0'
+
+  - id: provider_success_count
+    datasource: metrics
+    kind: count
+    group_by: [provider]
+    query: 'sum by (provider) (increase(mdh_provider_request_duration_seconds_count{status="success"}[{{window}}]))'
+
+  - id: provider_p50
+    datasource: metrics
+    kind: quantile
+    quantile: 0.5
+    count: provider_success_count
+    min_samples: 20
+    group_by: [provider]
+    query: 'histogram_quantile(0.5, sum by (le, provider) (rate(mdh_provider_request_duration_seconds_bucket{status="success"}[{{window}}])))'
+
+  - id: provider_p95
+    datasource: metrics
+    kind: quantile
+    quantile: 0.95
+    count: provider_success_count
+    min_samples: 50
+    group_by: [provider]
+    query: 'histogram_quantile(0.95, sum by (le, provider) (rate(mdh_provider_request_duration_seconds_bucket{status="success"}[{{window}}])))'
+
+  - id: provider_p99
+    datasource: metrics
+    kind: quantile
+    quantile: 0.99
+    count: provider_success_count
+    min_samples: 200
+    group_by: [provider]
+    query: 'histogram_quantile(0.99, sum by (le, provider) (rate(mdh_provider_request_duration_seconds_bucket{status="success"}[{{window}}])))'
+
+  - id: provider_calls_total
+    datasource: metrics
+    kind: count
+    group_by: [provider]
+    query: 'sum by (provider) (increase(mdh_provider_request_duration_seconds_count[{{window}}]))'
+
+  - id: provider_error_ratio_total
+    datasource: metrics
+    kind: ratio
+    count: provider_calls_total
+    group_by: []
+    query: '(sum(increase(mdh_provider_request_duration_seconds_count{status=~"error|timeout|rate_limited"}[{{window}}])) or vector(0)) / sum(increase(mdh_provider_request_duration_seconds_count[{{window}}]))'
+
+  - id: provider_error_ratio
+    datasource: metrics
+    kind: ratio
+    count: provider_calls_total
+    group_by: [provider]
+    query: 'sum by (provider) (increase(mdh_provider_request_duration_seconds_count{status=~"error|timeout|rate_limited"}[{{window}}])) / sum by (provider) (increase(mdh_provider_request_duration_seconds_count[{{window}}]))'
+
+  - id: provider_upstream_attempts
+    datasource: metrics
+    kind: count
+    group_by: [provider]
+    query: 'sum by (provider) (increase(mdh_provider_upstream_requests_total[{{window}}]))'
+
+  - id: provider_rate_limits
+    datasource: metrics
+    kind: count
+    group_by: [provider]
+    query: 'sum by (provider) (increase(mdh_provider_rate_limits_total[{{window}}]))'
+
+  # ---- PostgreSQL store ------------------------------------------------------
+  - id: db_count
+    datasource: metrics
+    kind: count
+    group_by: [operation]
+    query: 'sum by (operation) (increase(mdh_db_operation_duration_seconds_count[{{window}}]))'
+
+  - id: db_count_total
+    datasource: metrics
+    kind: count
+    group_by: []
+    query: 'sum(increase(mdh_db_operation_duration_seconds_count[{{window}}]))'
+
+  - id: db_p50
+    datasource: metrics
+    kind: quantile
+    quantile: 0.5
+    count: db_count
+    min_samples: 20
+    group_by: [operation]
+    query: 'histogram_quantile(0.5, sum by (le, operation) (rate(mdh_db_operation_duration_seconds_bucket{status="ok"}[{{window}}])))'
+
+  - id: db_p95
+    datasource: metrics
+    kind: quantile
+    quantile: 0.95
+    count: db_count
+    min_samples: 50
+    group_by: [operation]
+    query: 'histogram_quantile(0.95, sum by (le, operation) (rate(mdh_db_operation_duration_seconds_bucket{status="ok"}[{{window}}])))'
+
+  - id: db_p99
+    datasource: metrics
+    kind: quantile
+    quantile: 0.99
+    count: db_count
+    min_samples: 200
+    group_by: [operation]
+    query: 'histogram_quantile(0.99, sum by (le, operation) (rate(mdh_db_operation_duration_seconds_bucket{status="ok"}[{{window}}])))'
+
+  - id: db_error_ratio
+    datasource: metrics
+    kind: ratio
+    count: db_count_total
+    group_by: []
+    query: '(sum(increase(mdh_db_operation_duration_seconds_count{status="error"}[{{window}}])) or vector(0)) / sum(increase(mdh_db_operation_duration_seconds_count[{{window}}]))'
+
+  # Exists from release B on (task 4.4); empty in older windows.
+  - id: db_pool_wait_count
+    datasource: metrics
+    kind: count
+    group_by: []
+    query: 'sum(increase(mdh_db_pool_wait_seconds_count[{{window}}]))'
+
+  - id: db_pool_wait_p95
+    datasource: metrics
+    kind: quantile
+    quantile: 0.95
+    count: db_pool_wait_count
+    min_samples: 50
+    group_by: []
+    query: 'histogram_quantile(0.95, sum by (le) (rate(mdh_db_pool_wait_seconds_bucket[{{window}}])))'
+
+  - id: history_store_reads_by_result
+    datasource: metrics
+    kind: count
+    group_by: [result]
+    query: 'sum by (result) (increase(mdh_history_store_reads_total[{{window}}])) > 0'
+
+  - id: history_store_reads
+    datasource: metrics
+    kind: count
+    group_by: [dataset, result]
+    query: 'sum by (dataset, result) (increase(mdh_history_store_reads_total[{{window}}])) > 0'
+
+  # ---- Redis -----------------------------------------------------------------
+  - id: redis_count
+    datasource: metrics
+    kind: count
+    group_by: [operation]
+    query: 'sum by (operation) (increase(mdh_cache_operation_duration_seconds_count[{{window}}]))'
+
+  - id: redis_count_total
+    datasource: metrics
+    kind: count
+    group_by: []
+    query: 'sum(increase(mdh_cache_operation_duration_seconds_count[{{window}}]))'
+
+  - id: redis_p50
+    datasource: metrics
+    kind: quantile
+    quantile: 0.5
+    count: redis_count
+    min_samples: 20
+    group_by: [operation]
+    query: 'histogram_quantile(0.5, sum by (le, operation) (rate(mdh_cache_operation_duration_seconds_bucket{status="ok"}[{{window}}])))'
+
+  - id: redis_p95
+    datasource: metrics
+    kind: quantile
+    quantile: 0.95
+    count: redis_count
+    min_samples: 50
+    group_by: [operation]
+    query: 'histogram_quantile(0.95, sum by (le, operation) (rate(mdh_cache_operation_duration_seconds_bucket{status="ok"}[{{window}}])))'
+
+  - id: redis_p99
+    datasource: metrics
+    kind: quantile
+    quantile: 0.99
+    count: redis_count
+    min_samples: 200
+    group_by: [operation]
+    query: 'histogram_quantile(0.99, sum by (le, operation) (rate(mdh_cache_operation_duration_seconds_bucket{status="ok"}[{{window}}])))'
+
+  - id: redis_error_ratio
+    datasource: metrics
+    kind: ratio
+    count: redis_count_total
+    group_by: []
+    query: '(sum(increase(mdh_cache_operation_duration_seconds_count{status="error"}[{{window}}])) or vector(0)) / sum(increase(mdh_cache_operation_duration_seconds_count[{{window}}]))'
+
+  # ---- Traffic profile -------------------------------------------------------
+  - id: peak_rps_1m
+    datasource: metrics
+    kind: count
+    group_by: []
+    query: 'max_over_time(sum(rate(mdh_data_requests_total[1m]))[{{window}}:1m])'
+
+  - id: avg_rps
+    datasource: metrics
+    kind: count
+    group_by: []
+    query: 'sum(rate(mdh_data_requests_total[{{window}}]))'
+
+  - id: active_minutes
+    datasource: metrics
+    kind: count
+    group_by: []
+    query: 'count_over_time((sum(increase(mdh_data_requests_total[1m])) > 0)[{{window}}:1m])'
+
+  # ---- Logs (Row F) ----------------------------------------------------------
+  - id: loki_request_completed_count
+    datasource: logs
+    kind: count
+    group_by: []
+    query: 'sum(count_over_time({namespace="market-data-hub", container="app"} | json | __error__="" | event="request_completed" [{{window}}]))'
