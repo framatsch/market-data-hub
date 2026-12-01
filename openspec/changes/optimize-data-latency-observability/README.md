@@ -15,8 +15,10 @@ commit `4bcf28a` / ArgoCD.
 
 `/health` reports `1.10.0-rc.1`. `doc/perf/queries.yaml` `deploy_markers.labels` and
 `deploy_markers.buckets` are set to 2026-12-01T06:23:16Z.
-The Grafana annotation (tag `mdh-deploy`) is **not created yet**: the Grafana MCP
-service-account token returned 401 (`list_datasources`, `query_prometheus`).
+The Grafana annotation (tag `mdh-deploy`) is **not created yet**. After the token
+renewal the service account authenticates, but it has the Viewer role:
+`POST /api/annotations` (dashboard-scoped and organisation-wide) is denied with
+"Permissions needed: annotations:create".
 
 ## Access path of this check
 
@@ -29,8 +31,11 @@ values.
 
 The deployed ConfigMap block `mdh-data-sources.json` (namespace `monitoring`) is
 byte-identical to `doc/observability/mdh-dashboard.json` (42 panels incl. 6 rows).
-Whether Grafana has loaded that version (task 8.4, `get_dashboard_summary`) still
-needs a working Grafana token.
+Task 8.4: after the token renewal, `GET /api/dashboards/uid/mdh-data-sources`
+(same service-account token as Grafana MCP; the running MCP server still held the
+old token) shows the provisioned dashboard (`mdh-data-sources.json`, loaded
+2026-12-01T16:23:13Z, about 10 h after the app deploy). Its JSON equals the
+repository file apart from `id`/`version`: 42 panels, 36 non-row, same variables.
 
 Every non-row panel query of the repository JSON was run for the last 24 h
 (variables: saved selections, `channel=http`, All → `.*`, `slow_ms=500`;
