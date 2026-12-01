@@ -124,3 +124,14 @@ def test_removed_panels_stay_removed(dashboard):
     assert "B4 Redis hit ratio per" not in titles
     assert "B4 Latency heatmap" in titles
     assert "A8 Provider rate-limit rejections" in titles
+
+
+def test_deploy_annotation_comes_from_metrics(dashboard):
+    """Deploy markers survive a Grafana restart: derived from kube-state-metrics."""
+    annotations = dashboard["annotations"]["list"]
+    assert any(a.get("builtIn") == 1 for a in annotations)
+    deploy = next(a for a in annotations if a.get("name") == "MDH deploys")
+    assert deploy["datasource"]["uid"] == "${DS_PROMETHEUS}"
+    assert "kube_pod_container_info" in deploy["expr"]
+    assert "count by (image_spec)" in deploy["expr"]
+    assert "offset $__interval" in deploy["expr"]

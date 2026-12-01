@@ -55,6 +55,7 @@ Ships with release A. Rolling it out to Grafana (overwriting the deployed dashbo
   - Every panel with a catalogue id uses the catalogue query (variables replaced by `.*`).
   - Panel ids and grid positions are unique and do not overlap.
 - [x] 3.9 *(acceptance)* After the dashboard has been rolled out, run every panel query for the last 24 h via Grafana MCP `get_dashboard_panel_queries` and `query_prometheus`/`query_loki_logs`, run every panel query for the last 24 h. Every non-row panel must return ≥ 1 series or an explicit 0. Record the result in the change README. (36/36 non-row panels with data or explicit 0, via port-forward because the Grafana MCP token returned 401; deployed ConfigMap is byte-identical to the repository JSON. See README.)
+- [x] 3.10 Deploy markers from metrics (added during acceptance): annotation query "MDH deploys" on `kube_pod_container_info` (first appearance per `image_spec`), because Grafana stores annotations in an `emptyDir` SQLite database and loses them on restart. Test in `tests/test_dashboard_json.py`.
 
 ## 4. Release B — pacing, status semantics, buckets, pool (S3, S5, S6, S8)
 

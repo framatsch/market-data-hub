@@ -225,6 +225,37 @@
       }
     ]
   },
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${DS_PROMETHEUS}"
+        },
+        "enable": true,
+        "iconColor": "orange",
+        "name": "MDH deploys",
+        "expr": "count by (image_spec) (kube_pod_container_info{namespace=\"market-data-hub\", container=\"app\"}) unless count by (image_spec) (kube_pod_container_info{namespace=\"market-data-hub\", container=\"app\"} offset $__interval)",
+        "step": "",
+        "titleFormat": "MDH deploy",
+        "textFormat": "{{image_spec}}",
+        "tagKeys": "image_spec",
+        "useValueForTime": false
+      }
+    ]
+  },
   "panels": [
     {
       "id": 1,

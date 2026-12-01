@@ -18,6 +18,10 @@ commit `4bcf28a` / ArgoCD.
 Grafana annotation: id 1 on dashboard `mdh-data-sources` at 2026-12-01T06:23:16Z,
 tags `mdh-deploy`, `1.10.0-rc.1` (created after the service account got the Admin
 role; with the Viewer role `POST /api/annotations` was denied).
+Grafana keeps its SQLite database in an `emptyDir`, so this annotation (and the
+service account) is lost on a Grafana restart. Durable replacement: the dashboard
+annotation query "MDH deploys" (task 3.10) derives one marker per image from
+`kube_pod_container_info`; k3s-deploy gets a PVC for Grafana.
 
 ## Access path of this check
 

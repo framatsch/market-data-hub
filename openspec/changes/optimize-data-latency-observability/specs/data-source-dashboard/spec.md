@@ -59,3 +59,10 @@ Row F SHALL select MDH application logs with `{namespace="market-data-hub", cont
 #### Scenario: Slow requests table
 - **WHEN** a `prices:history` request took 1,396 ms in the range and `slow_ms` is 500
 - **THEN** F5 lists it with `symbol`, `data_source`, `data_provider`, `cache_status` and `total_ms`
+
+### Requirement: Deploy markers from metrics
+The dashboard SHALL keep the built-in annotation query and SHALL add an annotation query "MDH deploys" on `${DS_PROMETHEUS}` that marks the first appearance of each `image_spec` of `kube_pod_container_info{namespace="market-data-hub", container="app"}` (`count by (image_spec) (…) unless count by (image_spec) (… offset $__interval)`). Pod restarts with an unchanged image SHALL NOT create a marker. The marker needs no state in the Grafana database, so it survives a Grafana restart; the exact cut-over time for the performance review stays in `deploy_markers` of `doc/perf/queries.yaml`.
+
+#### Scenario: Release candidate deployed
+- **WHEN** the image `market-data-hub:1.10.0-rc.1` first appears at 2026-12-01T06:22Z
+- **THEN** the dashboard shows one "MDH deploy" marker with text `ghcr.io/framatsch/market-data-hub:1.10.0-rc.1` at the first evaluation step after that time, and no marker for later pod restarts with the same image
