@@ -125,7 +125,10 @@ def main() -> None:
     print("\n--- Pushing to GitHub and Creating Release ---")
     run_cmd(["git", "push", "origin", "main"])
     run_cmd(["git", "push", "origin", f"v{new_version}"])
-    run_cmd(["gh", "release", "create", f"v{new_version}", "--title", f"v{new_version}", "--generate-notes"])
+    release_cmd = ["gh", "release", "create", f"v{new_version}", "--title", f"v{new_version}", "--generate-notes"]
+    if "-" in new_version:  # release candidate (e.g. 1.10.0-rc.1): do not mark it as the latest release
+        release_cmd.append("--prerelease")
+    run_cmd(release_cmd)
     print(f"\n🎉 Release v{new_version} published! Discord notification should trigger shortly.")
 
 

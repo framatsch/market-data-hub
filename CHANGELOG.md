@@ -7,10 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Release candidate: roll out before a US session and run the acceptance of `openspec/changes/optimize-data-latency-observability` (tasks 8 and 9) against it. Rollback switches: `HISTORY_STORE_REVALIDATE_IN_BACKGROUND=false`, `SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS=0`.
+
 ### Added
 
 - Stale-while-revalidate for the history store: a daily, weekly or monthly price series (and an IV series) whose store holds every closed bar is answered from the store at once with `X-Data-Source: postgres`; the forming period is reloaded by one background task per series (`HISTORY_STORE_REVALIDATE_IN_BACKGROUND`, default `true`). The forming bar lags by up to `HISTORY_STORE_RESYNC_SECONDS` plus one provider round trip. New `mdh_history_store_reads_total{result="revalidate"}`. Background tasks are cancelled at shutdown.
-- Schwab request pacing (`RequestPacer`): per-second and per-minute slots with a bounded wait (`SCHWAB_RATE_LIMIT_PER_MIN=110`, `SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS=2.0`; `0` restores immediate rejection). New `ProviderRateLimitedError` (a `ProviderTimeoutError`, same error code); pacer rejections and HTTP 429 increment `mdh_provider_rate_limits_total{provider="schwab"}`.
+- Schwab request pacing (`RequestPacer`): per-second and per-minute slots with a bounded wait (`SCHWAB_RATE_LIMIT_PER_MIN=110`, `SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS=2.0`; `0` restores immediate rejection). New `ProviderRateLimitedError` (a `ProviderTimeoutError`, same error code); pacer rejections and HTTP 429 increment `mdh_provider_rate_limits_total{provider="schwab"}`. The pacer covers history, last-price, option-chain and option-quote calls. Both limits and the maximum wait are editable in the Schwab connection config of the Admin UI (`rate_limit_per_min`, `rate_limit_max_wait_seconds`; a config reload keeps booked slots).
 - `mdh_db_pool_wait_seconds` (time to obtain a pooled connection) and the settings `STORE_POOL_SIZE` / `STORE_POOL_MAX_OVERFLOW` (default 10 / 10).
 - Upstream attempt counting (`mdh_provider_upstream_requests_total`) for Schwab, LSEG and IBKR. Rate-limit, upstream and concurrent-miss counters are exported as `0` from startup.
 - HTTP endpoint groups `volatility`, `earnings` and `market-status` (previously `other`).
@@ -27,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With `HISTORY_STORE_REVALIDATE_IN_BACKGROUND=false` the forming IV day no longer makes the tail due, so the rollback switch restores the previous IV behaviour. A failed background revalidation sets `sync_failed_at` (retries are throttled) and never disables the store.
 - Audit events (`request_completed`, ...) were lost from stdout once LSEG's `redirect_stdout` left a stale stream behind. structlog now writes to a dedicated stream on a duplicate of file descriptor 1, and LSEG session creation is serialised.
 - Schwab rate-limit rejections were reported as provider timeouts and never counted as rate limits.
 
