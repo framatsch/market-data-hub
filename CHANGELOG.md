@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Schwab pacer: `SCHWAB_RATE_LIMIT_PER_MIN` defaults to `0` (per-minute window off). With 110 the pacer rejected 306 calls of two VisioTrade bursts at once (`503 PROVIDER_TIMEOUT`, `rate_limited`), although Schwab had accepted up to 174 calls per minute without HTTP 429. The per-second limit (5) with the 2 s wait stays. The window can still be set in the Admin UI.
+- `doc/perf/queries.yaml`: `loki_request_completed_count` counts only successful data-request events (data routes, `status_code < 400`, MCP `status="ok"`), the population of `mdh_data_requests_total`. Deploy markers of 1.10.0-rc.1 set to 2026-12-01T06:23:16Z.
+
 ## [1.10.0-rc.1] - 2026-12-01
 
 Release candidate: roll out before a US session and run the acceptance of `openspec/changes/optimize-data-latency-observability` (tasks 8 and 9) against it. Rollback switches: `HISTORY_STORE_REVALIDATE_IN_BACKGROUND=false`, `SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS=0`.

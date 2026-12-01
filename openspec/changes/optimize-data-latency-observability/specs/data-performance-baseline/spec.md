@@ -39,7 +39,7 @@ After all three application releases and the updated dashboard are deployed, a c
 - `mdh_provider_request_duration_seconds{provider="schwab",status=~"timeout|rate_limited"}` = 0 at a peak 1-minute rate of at least 6 req/s (baseline 12 timeouts at 6.18 req/s), and `prices` `stale` results caused by rate limiting = 0;
 - provider error ratio (A6) ≤ 1 % (baseline 2.45 %);
 - every non-row panel of the dashboard returns at least one series or an explicit 0 in the window;
-- Loki `request_completed` count within ±5 % of `sum(increase(mdh_data_requests_total[window]))` plus failed data requests (baseline 0 vs 833);
+- Loki count of successful data-request events (catalogue `loki_request_completed_count`: `request_completed` with `status_code < 400` or `mcp_tool_completed` with `status="ok"`, data routes only) within ±5 % of `sum(increase(mdh_data_requests_total[window]))`, which counts the same population (baseline 0 vs 833). Failed data requests are logged but not counted by the metric and are therefore excluded on both sides;
 - Redis, DB and provider error ratios not higher than baseline (0 / 0 / 2.45 %), Redis hit ratio of `options:chain`, `companies:profile` and `volatility:stats` not lower than baseline minus 5 points.
 
 #### Scenario: Target met

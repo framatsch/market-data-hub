@@ -1,0 +1,138 @@
+# optimize-data-latency-observability — acceptance log
+
+Release candidate `1.10.0-rc.1` (releases A+B+C together), deployed via k3s-deploy
+commit `4bcf28a` / ArgoCD.
+
+## Deploy marker (task 4.9)
+
+| Event | UTC |
+|---|---|
+| Pod `market-data-hub-78d885d57f-wxcgc` scheduled | 2026-12-01T06:22:02Z |
+| Container `app` started | 2026-12-01T06:22:16Z |
+| Last VictoriaMetrics sample with `exported_endpoint` (old process) | 2026-12-01T06:22:42Z |
+| Pod ready | 2026-12-01T06:23:03Z |
+| First VictoriaMetrics sample with `route` and the D5 buckets | **2026-12-01T06:23:16Z** |
+
+`/health` reports `1.10.0-rc.1`. `doc/perf/queries.yaml` `deploy_markers.labels` and
+`deploy_markers.buckets` are set to 2026-12-01T06:23:16Z.
+The Grafana annotation (tag `mdh-deploy`) is **not created yet**: the Grafana MCP
+service-account token returned 401 (`list_datasources`, `query_prometheus`).
+
+## Access path of this check
+
+Grafana MCP → **401 Unauthorized**. All numbers below come from the port-forward
+path (VictoriaMetrics `:8428`, Loki `:3100`), evaluated 2026-12-01 ≈ 19:45 UTC.
+Task 0.1 showed that this path and the Grafana datasource proxy return identical
+values.
+
+## Dashboard panel check (task 3.9)
+
+The deployed ConfigMap block `mdh-data-sources.json` (namespace `monitoring`) is
+byte-identical to `doc/observability/mdh-dashboard.json` (42 panels incl. 6 rows).
+Whether Grafana has loaded that version (task 8.4, `get_dashboard_summary`) still
+needs a working Grafana token.
+
+Every non-row panel query of the repository JSON was run for the last 24 h
+(variables: saved selections, `channel=http`, All → `.*`, `slow_ms=500`;
+macros `$__range=24h`, `$__interval`/`$__rate_interval`=5m). Script:
+range queries for time series, instant queries where the target is `instant`.
+
+Result: **36/36 non-row panels return data** (33 with values, 3 with an explicit 0).
+Baseline: 28/34.
+
+| id | panel | type | targets | series/rows | result |
+|---:|---|---|---:|---:|---|
+| 2 | A1 Data requests (range) | stat | 1 | 1 | data |
+| 3 | A2 Redis hit ratio | stat | 1 | 1 | data |
+| 41 | A1b Peak req/s (1m) | stat | 1 | 1 | data |
+| 4 | A3 PostgreSQL share (store only) | stat | 1 | 1 | data |
+| 5 | A4 Provider involvement | stat | 1 | 1 | data |
+| 6 | A5 p95 total latency | stat | 2 | 2 | data |
+| 7 | A6 Provider error ratio (incl. rate-limited) | stat | 1 | 1 | data |
+| 8 | A7 Concurrent misses / misses | stat | 1 | 1 | explicit 0 |
+| 42 | A8 Provider rate-limit rejections | stat | 1 | 1 | data |
+| 10 | B1 Source share over time | timeseries | 1 | 4 | data |
+| 11 | B2 Cache status rate | timeseries | 1 | 3 | data |
+| 12 | B3 Source share per route | table | 1 | 14 | data |
+| 13 | B4 Latency heatmap | heatmap | 1 | 25 | data |
+| 14 | B5 Requests by route and source | table | 1 | 18 | data |
+| 16 | C1 p50 by source | timeseries | 1 | 4 | data |
+| 17 | C2 p95 by source | timeseries | 1 | 4 | data |
+| 18 | C3 p99 by source | timeseries | 1 | 4 | data |
+| 19 | C4 Percentiles by source | table | 6 | 24 | data |
+| 20 | C5 Percentiles by route × source | table | 4 | 56 | data |
+| 22 | D1 Redis operation latency | timeseries | 3 | 6 | data |
+| 23 | D2 PostgreSQL transaction latency | timeseries | 4 | 7 | data |
+| 24 | D3 Redis error ratio | stat | 1 | 1 | explicit 0 |
+| 25 | D4 PostgreSQL error ratio | stat | 1 | 1 | explicit 0 |
+| 26 | D5 PostgreSQL p95 by route | bargauge | 1 | 10 | data |
+| 28 | E1 Provider p95 (successful calls) | timeseries | 1 | 4 | data |
+| 29 | E2 Provider error ratio | timeseries | 1 | 4 | data |
+| 30 | E3 Provider summary | table | 7 | 25 | data |
+| 31 | E4 p95 by provider and operation | bargauge | 1 | 7 | data |
+| 32 | E5 Provider calls by status | timeseries | 1 | 9 | data |
+| 33 | E6 Upstream attempts and HTTP 429 | timeseries | 2 | 20 | data |
+| 35 | F1 Slowest symbols on cache miss (avg total) | table | 1 | 28 | data |
+| 36 | F2 Slowest symbols by provider time (p95) | table | 1 | 28 | data |
+| 37 | F3 p95 total by data source (logs) | timeseries | 1 | 4 | data |
+| 38 | F4 Cache misses per symbol | bargauge | 1 | 48 | data |
+| 39 | F5 Slow requests (detail) | table | 1 | 402 | data |
+| 40 | F6 Request log | logs | 1 | 897 | data |
+
+## Post-deploy checks (tasks 1.5, 8.1, 8.2, 8.3)
+
+| Check | Result |
+|---|---|
+| Loki `request_completed` arrives (1.5) | 874 lines vs 601 data requests (ratio 1.45 ≥ 0.95). The surplus is 263 failed data requests (257 × 503, 4 × 404, 2 × 422) and 10 admin requests without `endpoint`, which the metric does not count. |
+| Loki vs metric, same population (8.2) | 633 / 633 (0 %) with the corrected catalogue query (`endpoint!=""`, `status_code < 400`, MCP `status="ok"`). |
+| F5 rows for `total_ms >= 500` (8.2) | 402 rows |
+| `route` label, no new `exported_endpoint` series (8.1) | 7 route keys; last `exported_endpoint` sample 06:22:42Z (old process) |
+| D5 buckets (8.1) | 23 boundaries + `+Inf`, as specified |
+| `mdh_db_pool_wait_seconds_count` > 0 (8.1) | 1149; p95 0.148 s (bursts) |
+| Schwab: no `timeout` from pacer rejections (8.1) | 0 `timeout`; rejections appear as `rate_limited` (306), `mdh_provider_rate_limits_total{provider="schwab"}` = 306 |
+| Explicit zero series | `mdh_provider_rate_limits_total` 10, `mdh_provider_upstream_requests_total` 10, `mdh_cache_concurrent_miss_total` 14 series |
+| `history_store_reads{result="revalidate"}` > 0 (8.3) | 62 (tail_sync 139, stale 46, backfill 13, store 1); evaluation needs a full session, see below |
+
+## Finding: Schwab per-minute pacer rejects bursts
+
+- Two VisioTrade bursts (14:30–14:33 and 18:55–18:59 UTC). Schwab: ~340 success,
+  **306 `rate_limited`** (44 + 262), rejected after 2–5 ms without an upstream call.
+  Clients get `503 PROVIDER_TIMEOUT`; 257 data requests failed (254 `options:chain`,
+  3 `prices:history`), 46 history reads were served `stale`, 3 background
+  revalidations failed.
+- Cause: `SCHWAB_RATE_LIMIT_PER_MIN=110` (default, no admin override). Once 110 slots
+  of the sliding minute are booked the next free slot is up to 60 s away, which is
+  more than `max_wait=2 s`, so `RequestPacer.reserve` rejects immediately.
+- Evidence that the limit is stricter than Schwab: the old code (per-second limit 5
+  only) served up to **174 Schwab calls per minute** in the 3 days before the
+  deploy with **0** rate-limit events (no HTTP 429). This answers the design
+  open question in part: Schwab did not return 429 at up to 174/min.
+- Fast rejection makes VisioTrade fire its next request immediately, which inflates
+  the arrival rate (244 rejections within 15 s at 18:56:30).
+- **Fix**: Admin-config override `rate_limit_per_min=0` for Schwab via
+  `PUT /api/admin/schwab/config` at **2026-12-01T19:49:00Z** (no deploy; provider
+  stayed `healthy`, per-second limit 5 and 2 s wait unchanged). The code default
+  `SCHWAB_RATE_LIMIT_PER_MIN` is 0 from the next release on.
+- Remaining risk: the per-second pacer still rejects callers whose slot is more than
+  2 s away (more than ≈ 10 queued calls). Task 9 shows whether VisioTrade bursts
+  stay inside that; if not, raise `rate_limit_max_wait_seconds` in the Admin UI.
+
+## Acceptance window (tasks 8.3, 9)
+
+First clean window: the US session of **Wed 2026-12-02, 14:30–21:00 UTC** (after
+the pacer override, no deploy marker inside). A deploy of a new candidate before
+that session moves the deploy markers and keeps that session as the window.
+
+## Observations for task 9 (not evaluated)
+
+The 2026-12-01 session is not a valid acceptance window: it contains the pacer
+rejections above, and a fix changes the behaviour inside the window.
+Preliminary values (13 h since deploy, low n):
+
+- `prices:history` share `postgres+provider` 68/164 = 41 % (baseline 91.9 %, goal ≤ 15 %).
+- `prices:history` mean ≈ 0.69 s (baseline 1.06 s, goal ≤ 0.35 s).
+- `postgres` source: p95 1.40 s, mean 0.59 s (n = 98). Loki breakdown for
+  `prices:history`/`postgres`: total 556 ms mean, `db_ms` 157, `redis_ms` 33; the
+  remaining ≈ 370 ms are not attributed to a layer and occur only during the bursts
+  (pool wait is excluded from `db_ms` by design; p95 pool wait 0.148 s; the rest is
+  probably event-loop/serialisation contention). Re-check in the acceptance window.

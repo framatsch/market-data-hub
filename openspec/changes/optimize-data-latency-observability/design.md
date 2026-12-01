@@ -73,7 +73,7 @@ Effect: the first request of a trading day for a series still blocks, because a 
 - Feature flag `HISTORY_STORE_REVALIDATE_IN_BACKGROUND` (default `true`) enables rollback without a release.
 
 ### D4 — Schwab pacing: wait for a slot, classify honestly
-- Two token buckets: `SCHWAB_RATE_LIMIT_PER_SEC` (default 5) and new `SCHWAB_RATE_LIMIT_PER_MIN` (default 110, under Schwab's documented 120/min for market data).
+- Two token buckets: `SCHWAB_RATE_LIMIT_PER_SEC` (default 5) and new `SCHWAB_RATE_LIMIT_PER_MIN`. Planned default 110 (under Schwab's documented 120/min for market data); **changed to 0 (off) after the acceptance of 1.10.0-rc.1**: the 110/min window rejected 306 calls in two VisioTrade bursts (2026-12-01) without waiting, because the next slot was up to 60 s away, while the old code had served up to 174 calls/min with no HTTP 429. The window stays available in the Admin UI if Schwab starts to answer 429.
 - New `SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS` (default 2.0): a caller waits up to this long for a slot. The wait is counted inside the provider span, so it appears in `provider_ms`.
 - When the budget is exhausted, or Schwab answers 429, the provider raises `ProviderRateLimitedError`, a new subclass of `ProviderTimeoutError`. The client-facing error code and `is_transient` behaviour stay unchanged.
 - `record_operation` maps `ProviderRateLimitedError` to `status="rate_limited"` (checked before the timeout branch). Every rejection and every upstream 429 increments `mdh_provider_rate_limits_total{provider}`. `rate_limited` is excluded from the "timeout" view but included in the error ratio.

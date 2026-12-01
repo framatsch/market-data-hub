@@ -18,9 +18,15 @@ legacy_route_label: exported_endpoint
 
 # UTC timestamps (RFC 3339) of cut-overs that make windows non-comparable.
 # Filled in when the corresponding release is deployed (tasks 1.5 / 4.9).
+# 1.10.0-rc.1 (releases A+B+C together): container start 06:22:16Z, last scrape
+# of the old process with `exported_endpoint` 06:22:42Z, first scrape with
+# `route` and the D5 buckets 06:23:16Z (VictoriaMetrics). The marker is the
+# first new-layout scrape, so every window holding old-layout samples spans it.
 deploy_markers:
-  labels: []   # release A: label endpoint -> route
-  buckets: []  # release B: new histogram bucket layout (D5)
+  labels:   # release A: label endpoint -> route
+    - "2026-12-01T06:23:16Z"
+  buckets:  # release B: new histogram bucket layout (D5)
+    - "2026-12-01T06:23:16Z"
 
 queries:
   # ---- Data requests (end to end) -------------------------------------------
@@ -362,8 +368,13 @@ queries:
     query: 'count_over_time((sum(increase(mdh_data_requests_total[1m])) > 0)[{{window}}:1m])'
 
   # ---- Logs (Row F) ----------------------------------------------------------
+  # Counts the same population as `mdh_data_requests_total`: data routes only
+  # (`endpoint` set) and only answers the counter records (HTTP status < 400,
+  # MCP status ok). Failed data requests and admin/health requests are logged
+  # but not counted by the metric; without this filter a burst of 503s shows up
+  # as a false "Loki deviation" artefact (2026-12-01: 874 lines vs 601 requests).
   - id: loki_request_completed_count
     datasource: logs
     kind: count
     group_by: []
-    query: 'sum(count_over_time({namespace="market-data-hub", container="app"} | json | __error__="" | event="request_completed" [{{window}}]))'
+    query: 'sum(count_over_time({namespace="market-data-hub", container="app"} | json | __error__="" | endpoint!="" | (event="request_completed" and status_code < 400) or (event="mcp_tool_completed" and status="ok") [{{window}}]))'

@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Bounded wait for a rate-limit slot
-A provider with a client-side request pacer SHALL, when no slot is free, wait for the next free slot up to a configured maximum wait instead of failing immediately. The Schwab provider SHALL use a pacer with a per-second limit `SCHWAB_RATE_LIMIT_PER_SEC` (default 5), a per-minute limit `SCHWAB_RATE_LIMIT_PER_MIN` (default 110) and a maximum wait `SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS` (default 2.0; 0 restores immediate rejection). Waiting callers SHALL be served in arrival order. The wait SHALL be part of the provider call duration.
+A provider with a client-side request pacer SHALL, when no slot is free, wait for the next free slot up to a configured maximum wait instead of failing immediately. The Schwab provider SHALL use a pacer with a per-second limit `SCHWAB_RATE_LIMIT_PER_SEC` (default 5), an optional per-minute limit `SCHWAB_RATE_LIMIT_PER_MIN` (default 0 = off; Schwab accepted 174 calls per minute without HTTP 429, while a 110/min window rejected 306 calls of two bursts on 2026-12-01) and a maximum wait `SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS` (default 2.0; 0 restores immediate rejection). Waiting callers SHALL be served in arrival order. The wait SHALL be part of the provider call duration.
 
 #### Scenario: Burst above the per-second limit
 - **WHEN** 8 Schwab history requests arrive within 100 ms

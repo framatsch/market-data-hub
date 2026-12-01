@@ -18,7 +18,7 @@ Release plan: releases A, B and C ship together as one release candidate (for ex
 - [x] 1.2 Test: emit `audit_log.info("request_completed", …)` while another thread holds `redirect_stdout(StringIO())`. Assert that the line reaches fd 1 (`capfd`) and is absent from the StringIO. Also assert delivery after `sys.stdout` was replaced permanently.
 - [x] 1.3 `app/providers/lseg.py`: add a `threading.Lock` with double-checked `needs_refresh` around session creation in `_get_session` (`:321-344`). Hold the lock during `_open_session` (`:469-486`).
 - [x] 1.4 Test: three threads call `_get_session` concurrently with a fake `rd.session`. Exactly one `_create_session` runs, and all three get the same session object.
-- [ ] 1.5 *(acceptance)* Deploy, then check Loki: `sum(count_over_time({namespace="market-data-hub",container="app"} | json | event="request_completed" [1h]))` > 0 after the next VisioTrade burst. The ratio to `sum(increase(mdh_data_requests_total[1h]))` should be ≥ 0.95.
+- [x] 1.5 *(acceptance)* Deploy, then check Loki: `sum(count_over_time({namespace="market-data-hub",container="app"} | json | event="request_completed" [1h]))` > 0 after the next VisioTrade burst. The ratio to `sum(increase(mdh_data_requests_total[1h]))` should be ≥ 0.95. (2026-12-01: 874 lines vs 601 data requests; same-population ratio 633/633, see README.)
 
 ## 2. Release A — route label, explicit zeros and HTTP groups (S1, S7, S9)
 
@@ -54,7 +54,7 @@ Ships with release A. Rolling it out to Grafana (overwriting the deployed dashbo
   - No Prometheus query references the label `endpoint` or `exported_endpoint`.
   - Every panel with a catalogue id uses the catalogue query (variables replaced by `.*`).
   - Panel ids and grid positions are unique and do not overlap.
-- [ ] 3.9 *(acceptance)* After the dashboard has been rolled out, run every panel query for the last 24 h via Grafana MCP `get_dashboard_panel_queries` and `query_prometheus`/`query_loki_logs`, run every panel query for the last 24 h. Every non-row panel must return ≥ 1 series or an explicit 0. Record the result in the change README.
+- [x] 3.9 *(acceptance)* After the dashboard has been rolled out, run every panel query for the last 24 h via Grafana MCP `get_dashboard_panel_queries` and `query_prometheus`/`query_loki_logs`, run every panel query for the last 24 h. Every non-row panel must return ≥ 1 series or an explicit 0. Record the result in the change README. (36/36 non-row panels with data or explicit 0, via port-forward because the Grafana MCP token returned 401; deployed ConfigMap is byte-identical to the repository JSON. See README.)
 
 ## 4. Release B — pacing, status semantics, buckets, pool (S3, S5, S6, S8)
 
@@ -71,7 +71,7 @@ Ships with release A. Rolling it out to Grafana (overwriting the deployed dashbo
   - The bucket list equals the spec.
   - Pool wait is excluded from the DB duration.
 - [x] 4.8 Recompute the cardinality budget with the new bucket count (D5, archived D9 method) and record it in `design.md`. It must stay below 5,000 series in total.
-- [ ] 4.9 *(acceptance)* After deploy, add `deploy_markers.buckets` and create a Grafana annotation tagged `mdh-deploy`.
+- [ ] 4.9 *(acceptance)* After deploy, add `deploy_markers.buckets` and create a Grafana annotation tagged `mdh-deploy`. (Markers set to 2026-12-01T06:23:16Z; annotation open, Grafana MCP 401.)
 
 ## 5. Release C — revalidate and store round trips (S4, D3, D7)
 
@@ -129,12 +129,12 @@ Ships with release A. Rolling it out to Grafana (overwriting the deployed dashbo
 
 ## 8. Post-deploy verification (via Grafana MCP) — acceptance gate
 
-- [ ] 8.1 Metrics:
+- [x] 8.1 Metrics:
   - `count by (route) (mdh_data_requests_total)` → route keys, and no new series with `exported_endpoint`.
   - `sum by (status) (increase(mdh_provider_request_duration_seconds_count{provider="schwab"}[24h]))` contains no `timeout` from pacer rejections.
   - `histogram_quantile` results are no longer equal to old bucket edges.
   - `mdh_db_pool_wait_seconds_count` > 0.
-- [ ] 8.2 Logs:
+- [x] 8.2 Logs:
   - `sum(count_over_time({namespace="market-data-hub",container="app"} | json | event="request_completed" [24h]))` within ±5 % of data requests plus failures.
   - F5 query returns rows for `total_ms >= 500`.
 - [ ] 8.3 `history_store_reads{result="revalidate"}` > 0 during the session, and `tail_sync` mostly from the first request per series and day.
