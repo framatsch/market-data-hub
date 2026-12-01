@@ -18,7 +18,7 @@
 
 from unittest.mock import AsyncMock, patch
 
-from ib_async import IB
+from ib_async import IB, Stock
 
 from app.observability.metrics import REGISTRY
 from app.providers import ibkr
@@ -42,13 +42,15 @@ def test_lseg_counts_one_attempt_per_sdk_request():
 async def test_ibkr_counts_requests_of_a_real_ib_object():
     ib = IB()
     ib.reqHistoricalDataAsync = AsyncMock(return_value=[])  # type: ignore[method-assign]
-    ib.qualifyContractsAsync = AsyncMock(return_value=[])  # type: ignore[method-assign]
+    ib.reqContractDetailsAsync = AsyncMock(return_value=[])  # type: ignore[method-assign]
     ib.reqMktData = lambda *args, **kwargs: None  # type: ignore[method-assign, assignment]
     metered = ibkr._meter_ib(ib)
     before = attempts("ibkr")
 
     await metered.reqHistoricalDataAsync("contract")
-    await metered.qualifyContractsAsync("a", "b", "c")  # one request per contract
+    # The real qualifyContractsAsync sends one contract-details request per contract
+    # through the wrapped instance attribute: counted exactly once each.
+    await metered.qualifyContractsAsync(Stock("A"), Stock("B"), Stock("C"))
     metered.reqMktData("contract")
 
     assert attempts("ibkr") == before + 1 + 3 + 1

@@ -95,14 +95,14 @@ from app.utils.symbols import canonical_symbol
 
 
 # Gateway requests that count as one upstream attempt each. ``qualifyContractsAsync``
-# sends one contract-details request per contract.
+# is deliberately not listed: it calls ``self.reqContractDetailsAsync`` once per
+# contract, which resolves to the wrapped instance attribute and is counted there.
 _METERED_IB_CALLS = (
     "reqMktData",
     "reqHistoricalDataAsync",
     "reqContractDetailsAsync",
     "reqSecDefOptParamsAsync",
     "reqHistoricalNewsAsync",
-    "qualifyContractsAsync",
 )
 
 
@@ -113,22 +113,18 @@ def _meter_ib(ib: Any) -> Any:
 
     def wrap(name: str) -> None:
         original = getattr(ib, name)
-        per_contract = name == "qualifyContractsAsync"
-
-        def weight(args: tuple[Any, ...]) -> int:
-            return len(args) if per_contract else 1
 
         if inspect.iscoroutinefunction(original):
 
             async def call_async(*args: Any, **kwargs: Any) -> Any:
-                UPSTREAM_REQUESTS.labels("ibkr").inc(weight(args))
+                UPSTREAM_REQUESTS.labels("ibkr").inc()
                 return await original(*args, **kwargs)
 
             setattr(ib, name, call_async)
         else:
 
             def call(*args: Any, **kwargs: Any) -> Any:
-                UPSTREAM_REQUESTS.labels("ibkr").inc(weight(args))
+                UPSTREAM_REQUESTS.labels("ibkr").inc()
                 return original(*args, **kwargs)
 
             setattr(ib, name, call)

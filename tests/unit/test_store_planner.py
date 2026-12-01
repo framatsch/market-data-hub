@@ -163,3 +163,11 @@ def test_flag_off_restores_blocking_tail_sync():
 def test_iv_series_in_session_revalidates_the_forming_day():
     cov = Coverage(u(2026, 10, 1), u(2026, 11, 10), WED - timedelta(hours=1))
     assert kinds(plan(IV, u(2026, 10, 1), WED, cov, WED, 300)) == ["revalidate"]
+
+
+def test_iv_flag_off_keeps_the_pre_revalidate_behaviour():
+    """Rollback: the forming IV day alone never makes the tail due (no blocking call)."""
+    cov = Coverage(u(2026, 10, 1), u(2026, 11, 10), WED - timedelta(hours=1))
+    assert plan(IV, u(2026, 10, 1), WED, cov, WED, 300, revalidate=False) == []
+    missing_day = Coverage(u(2026, 10, 1), u(2026, 11, 9), WED - timedelta(hours=1))
+    assert kinds(plan(IV, u(2026, 10, 1), WED, missing_day, WED, 300, revalidate=False)) == ["tail_sync"]

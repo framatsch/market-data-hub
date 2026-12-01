@@ -212,8 +212,13 @@ def plan(
         pad = timedelta(days=1) if not profile.intraday else timedelta()
         steps.append(Step("backfill", rs, coverage.covered_from + pad))
     newest = profile.newest_closed(now)
-    first_open = profile.first_open(now)
-    due = coverage.covered_to < newest or (first_open is not None and re >= first_open)
+    # IV's forming day is only a reason to sync when it can be loaded in the
+    # background; with revalidation off, IV keeps the pre-revalidate behaviour
+    # (due only when a closed day is missing), so the rollback never blocks more.
+    first_open = (
+        profile.first_open(now) if revalidate or profile.dataset != "iv" else None
+    )
+    due =coverage.covered_to < newest or (first_open is not None and re >= first_open)
     if due and not throttled:
         only_forming = (
             revalidate
@@ -537,12 +542,20 @@ class HistorySync:
                     await self._tail(key, profile, series, loader, now, runtime)
                 except asyncio.CancelledError:
                     raise
-                except AppError as exc:
-                    runtime.last_error = exc.code
+                except Exception as exc:
+                    # Every failure counts as an attempt (sync_failed_at), so the
+                    # resync interval throttles retries. Only transient provider
+                    # errors mark later answers stale, as in the request path;
+                    # unexpected errors do too, since the forming period is unknown.
+                    reason = (
+                        exc.code if isinstance(exc, AppError) else type(exc).__name__
+                    )
+                    stale = not isinstance(exc, AppError) or is_transient(exc)
+                    runtime.last_error = reason if stale else None
                     logger.warning(
                         "History store: background revalidation of %s failed: %s",
                         key.symbol,
-                        exc.code,
+                        reason,
                     )
                     async with engine.session_scope(operation="write") as session:
                         await repository.update_series(

@@ -960,6 +960,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         )  # Schwab options endpoint does not expose data-type selection.
 
         native = _native_symbol(symbol, sec_type)
+        await self._check_rate_limit()
         client = await self._get_client()
 
         contract_type: Any = {None: "ALL", "call": "CALL", "put": "PUT"}[right]
@@ -1024,6 +1025,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
             market_data_type
         )  # Schwab options endpoint does not expose data-type selection.
 
+        await self._check_rate_limit()
         client = await self._get_client()
         try:
             UPSTREAM_REQUESTS.labels("schwab").inc()

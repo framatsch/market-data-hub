@@ -514,6 +514,29 @@ async def test_rate_limit_window_expires_allows_new_requests(monkeypatch):
     await provider._check_rate_limit()  # does not raise
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("call", ["chain", "option_quote"])
+async def test_option_calls_go_through_the_pacer(monkeypatch, call: str):
+    """Chains and option quotes share the pacer: exhaustion rejects before contacting Schwab."""
+    monkeypatch.setattr(settings, "SCHWAB_RATE_LIMIT_PER_SEC", 1)
+    monkeypatch.setattr(settings, "SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS", 0.0)
+    provider = SchwabProvider()
+    client = Mock()
+    client.get_option_chain = AsyncMock()
+    client.get_quotes = AsyncMock()
+    provider._get_client = AsyncMock(return_value=client)  # type: ignore[method-assign]
+    await provider._check_rate_limit()  # uses the only slot of this second
+
+    with pytest.raises(ProviderRateLimitedError):
+        if call == "chain":
+            await provider.get_option_chain("AAPL", date(2024, 4, 5))
+        else:
+            await provider.get_option_quote("AAPL", "AAPL  240405C00185000")
+
+    client.get_option_chain.assert_not_awaited()
+    client.get_quotes.assert_not_awaited()
+
+
 def _rate_limit_count() -> float:
     from app.observability.metrics import PROVIDER_RATE_LIMITS
 

@@ -28,7 +28,7 @@ from app.observability.metrics import REGISTRY
 from app.store import engine
 from app.store.repository import SeriesKey
 from app.store.sync import HistorySync, Loaded, Profile, cancel_background_tasks
-from app.utils.errors import ProviderTimeoutError
+from app.utils.errors import DataNotFoundError, ProviderTimeoutError
 
 pytestmark = pytest.mark.integration
 
@@ -176,6 +176,46 @@ async def test_background_failure_marks_the_next_request_stale(db):
     again = await serve(sync, failing, later + timedelta(seconds=30))
     assert again.stale and again.stale_reason == "PROVIDER_TIMEOUT"
     assert again.items[-1].start.date() == date(2026, 11, 10)
+
+
+async def test_unexpected_background_error_is_throttled(db):
+    """A non-AppError counts as an attempt: no provider call per request, store stays on."""
+    sync, prov = HistorySync(), FakeProvider(date(2026, 10, 1), date(2026, 11, 13))
+    await serve(sync, prov, WED_SESSION)
+    calls: list[datetime] = []
+
+    async def broken(start, end):
+        calls.append(start)
+        raise KeyError("unexpected payload")
+
+    later = WED_SESSION + timedelta(minutes=20)
+    await serve(sync, broken, later)
+    await settle()
+    for seconds in (10, 20, 30):
+        result = await serve(sync, broken, later + timedelta(seconds=seconds))
+        await settle()
+        assert result.stale and result.stale_reason == "KeyError"
+
+    assert len(calls) == 1
+    assert engine.store_enabled()
+
+
+async def test_non_transient_background_error_throttles_without_stale(db):
+    sync, prov = HistorySync(), FakeProvider(date(2026, 10, 1), date(2026, 11, 13))
+    await serve(sync, prov, WED_SESSION)
+    calls: list[datetime] = []
+
+    async def not_found(start, end):
+        calls.append(start)
+        raise DataNotFoundError("PriceBar", "AAPL")
+
+    later = WED_SESSION + timedelta(minutes=20)
+    await serve(sync, not_found, later)
+    await settle()
+    again = await serve(sync, not_found, later + timedelta(seconds=30))
+
+    assert again.result == "store" and not again.stale
+    assert len(calls) == 1
 
 
 async def test_shutdown_cancels_pending_background_loads(db):
