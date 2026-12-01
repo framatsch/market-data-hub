@@ -168,3 +168,45 @@ All 10 repeats with provider involvement are explained:
 `volatility:*`, `companies:earnings` and `earnings:next` had provider involvement
 on first requests only, except `earnings:next` without a symbol (2 repeats).
 Result: **8.3 passed**.
+
+## Store-only latency diagnosis (2026-12-01, 22:00 UTC, after the close)
+
+Why `postgres` answers had p95 1.0–1.4 s during the session (goal ≤ 0.30 s).
+
+**Load test** (`prices:history` 1d, 88 symbols of the session, `start` 2025-03-21,
+`Cache-Control: no-cache`, port-forward, layer times from `Server-Timing`; all
+answers `postgres` after one warm-up pass). Pod limits at that time: CPU 300m,
+memory 256Mi.
+
+| Phase | total p50 / p95 | db p50 | redis p50 | unattributed p50 |
+|---|---:|---:|---:|---:|
+| sequential | 154 / 210 ms | 23 ms | 1 ms | 104 ms |
+| 10 concurrent | 1,902 / 2,595 ms | 399 ms | 179 ms | 1,164 ms |
+| 30 concurrent | 5,007 / 6,470 ms | 1,104 ms | 534 ms | 3,243 ms |
+
+Latency grows linearly with concurrency in every layer, and the container was
+CFS-throttled in 28 % / 75 % of the periods of these minutes (session bursts:
+30–40 %). Throughput ≈ 6 answers/s at 0.3 cores → about 50 ms CPU per answer.
+In the session the unattributed time also grew with concurrency (p50 161 ms at
+0–2 concurrent requests, 385 ms at 3–10).
+
+**Causes**
+1. CPU limit `300m` (k3s-deploy). Working set 225–241 MiB of the 256 MiB limit is
+   an OOM risk as well. Fix: limits 1000m / 512Mi, requests 100m / 300Mi
+   (k3s-deploy commit `d0ac79a`, deploy pending).
+2. Serialisation in code: every answer goes through FastAPI's pure-Python
+   `jsonable_encoder` twice, once for the HTTP response and once more in
+   `MdhJsonCoder.encode` for the Redis SET. Local micro-benchmark for 430 bars:
+   2 × 15 ms = 30 ms versus 2 × 1.4 ms with pydantic-core `model_dump_json()`
+   (the output differs: Decimal becomes a string instead of a number, so a fix
+   needs a float serializer for the price fields to keep the API contract).
+   Not fixed in this change; candidate for a follow-up release.
+3. Latent, not observed on 2026-12-01: `HistorySync._revalidate` holds the
+   per-series `runtime.lock` during the provider call of `_tail`, so a request
+   for the same series (any `start`) that arrives while a background
+   revalidation runs waits for the provider round trip, against D3. No request
+   of the session overlapped a running revalidation of its series.
+
+**Effect on the acceptance window**: this synthetic load (22:00–22:03 UTC) lies
+inside a `24h` window evaluated after the next session. Task 9.1 therefore uses
+a window bounded to the session (e.g. evaluated at 21:00 UTC with `6h30m`).
