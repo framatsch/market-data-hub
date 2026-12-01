@@ -1,0 +1,10 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "grafana": {
+      "type": "local",
+      "command": ["bash", "scripts/mcp-grafana.sh"],
+      "enabled": true
+    }
+  }
+}
