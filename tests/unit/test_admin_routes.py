@@ -631,3 +631,29 @@ def test_admin_financialdatasets_news_capability_when_enabled(client, monkeypatc
     assert entry["enabled"] is True
     assert entry["capabilities"] == ["prices", "companies", "earnings_history", "news"]
     assert provider.name in client.get("/api/admin/settings/capabilities").json()["news"]
+
+
+def test_schwab_pacing_settings_default_save_and_validate(client) -> None:
+    defaults = client.get("/api/admin/schwab/config").json()["connection_config"]
+    assert defaults["rate_limit_per_min"] == settings.SCHWAB_RATE_LIMIT_PER_MIN
+    assert defaults["rate_limit_max_wait_seconds"] == settings.SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS
+
+    saved = client.put(
+        "/api/admin/schwab/config",
+        json={"rate_limit_per_min": 90, "rate_limit_max_wait_seconds": 1.5},
+    )
+    assert saved.status_code == 200
+    cc = client.get("/api/admin/schwab/config").json()["connection_config"]
+    assert cc["rate_limit_per_min"] == 90
+    assert cc["rate_limit_max_wait_seconds"] == 1.5
+    assert cc["force_refresh_token"] is True  # untouched fields keep their value
+
+    for payload in ({"rate_limit_per_min": 121}, {"rate_limit_max_wait_seconds": -1}):
+        assert client.put("/api/admin/schwab/config", json=payload).status_code == 422
+
+
+def test_schwab_pacing_settings_rejected_when_not_numbers(client) -> None:
+    path = "/api/admin/providers/schwab/config"
+    response = client.put(path, json={"connection_config": {"rate_limit_per_min": True}})
+    assert response.status_code == 422
+    assert "non-negative number" in response.json()["detail"]

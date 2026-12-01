@@ -36,6 +36,8 @@ CONNECTION_CONFIG_ALLOWLIST: dict[str, set[str]] = {
         "alert_webhook_format",
         "manual_token_mode",
         "force_refresh_token",
+        "rate_limit_per_min",
+        "rate_limit_max_wait_seconds",
     },
     "lseg": set(),
     "finnhub": set(),
@@ -374,6 +376,15 @@ class ProviderConfigRepository:
                 value = config.connection_config[key]
                 if type(value) is not int or value < 0:
                     raise ValueError(f"{key} must be a non-negative integer")
+        for key in ("rate_limit_per_min", "rate_limit_max_wait_seconds"):
+            if key in config.connection_config:
+                value = config.connection_config[key]
+                if (
+                    isinstance(value, bool)
+                    or not isinstance(value, int | float)
+                    or value < 0
+                ):
+                    raise ValueError(f"{key} must be a non-negative number")
         unknown_keys = set(config.connection_config) - allowed_connection_keys
         if unknown_keys:
             unknown = ", ".join(sorted(unknown_keys))

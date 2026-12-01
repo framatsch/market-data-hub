@@ -63,6 +63,8 @@ export interface SchwabConnectionConfig {
   callback_url: string;
   manual_token_mode: boolean;
   force_refresh_token: boolean;
+  rate_limit_per_min: number;
+  rate_limit_max_wait_seconds: number;
 }
 
 export interface SchwabConfigResponse {

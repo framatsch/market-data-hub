@@ -203,6 +203,10 @@ class SchwabConfigUpdate(BaseModel):
     callback_url: str | None = None
     manual_token_mode: bool | None = None
     force_refresh_token: bool | None = None
+    # Request pacer (per-second limit is the generic rate_limit_per_sec); 0 disables
+    # the per-minute window, max wait 0 rejects immediately.
+    rate_limit_per_min: int | None = Field(default=None, ge=0, le=120)
+    rate_limit_max_wait_seconds: float | None = Field(default=None, ge=0, le=30)
 
 
 class SchwabManualTokenRequest(BaseModel):
@@ -1045,12 +1049,16 @@ async def _get_schwab_connection_config() -> dict[str, Any]:
     cc.setdefault("callback_url", settings.SCHWAB_CALLBACK_URL)
     cc.setdefault("manual_token_mode", False)
     cc.setdefault("force_refresh_token", True)
+    cc.setdefault("rate_limit_per_min", settings.SCHWAB_RATE_LIMIT_PER_MIN)
+    cc.setdefault(
+        "rate_limit_max_wait_seconds", settings.SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS
+    )
     return cc
 
 
 @router.get("/schwab/config")
 async def get_schwab_config(_principal: PrincipalDep) -> dict[str, Any]:
-    """Return Schwab connection_config (callback_url, manual_token_mode, force_refresh_token)."""
+    """Return Schwab connection_config (OAuth fields and request pacing)."""
     cc = await _get_schwab_connection_config()
     return {"connection_config": cc}
 
@@ -1059,7 +1067,7 @@ async def get_schwab_config(_principal: PrincipalDep) -> dict[str, Any]:
 async def update_schwab_config(
     payload: SchwabConfigUpdate, _principal: PrincipalDep
 ) -> dict[str, Any]:
-    """Save Schwab connection_config fields (callback_url, manual_token_mode, force_refresh_token)."""
+    """Save Schwab connection_config fields (OAuth fields and request pacing)."""
     repo = get_provider_config_repository()
     existing = await repo.get("schwab")
     cc = dict(existing.connection_config or {})

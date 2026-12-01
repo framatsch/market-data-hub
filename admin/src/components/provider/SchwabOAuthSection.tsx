@@ -46,6 +46,10 @@ export function SchwabOAuthSection() {
   const callbackUrl = callbackUrlEdit ?? configQuery.data?.connection_config.callback_url ?? '';
   const manualTokenMode = manualTokenModeEdit ?? configQuery.data?.connection_config.manual_token_mode ?? false;
   const forceRefreshToken = forceRefreshTokenEdit ?? configQuery.data?.connection_config.force_refresh_token ?? true;
+  const [ratePerMinEdit, setRatePerMin] = useState<string | undefined>();
+  const [maxWaitEdit, setMaxWait] = useState<string | undefined>();
+  const ratePerMin = ratePerMinEdit ?? String(configQuery.data?.connection_config.rate_limit_per_min ?? '');
+  const maxWait = maxWaitEdit ?? String(configQuery.data?.connection_config.rate_limit_max_wait_seconds ?? '');
   const [manualTokenJson, setManualTokenJson] = useState('');
 
   // Poll the external OAuth flow, with cleanup on completion, retry and unmount.
@@ -87,6 +91,8 @@ export function SchwabOAuthSection() {
           callback_url: callbackUrl,
           manual_token_mode: manualTokenMode,
           force_refresh_token: forceRefreshToken,
+          ...(ratePerMin !== '' && { rate_limit_per_min: Number(ratePerMin) }),
+          ...(maxWait !== '' && { rate_limit_max_wait_seconds: Number(maxWait) }),
         }),
       }),
     onSuccess: () => {
@@ -224,6 +230,28 @@ export function SchwabOAuthSection() {
           sx={{ display: 'block' }}
         />
       </Tooltip>
+
+      {/* Request pacing (per-second limit: Rate limit/sec in the provider config) */}
+      <Box sx={{ display: 'flex', gap: 2, mt: 1.5 }}>
+        <TextField
+          label="Rate limit / min"
+          type="number"
+          value={ratePerMin}
+          onChange={(e) => setRatePerMin(e.target.value)}
+          size="small"
+          slotProps={{ htmlInput: { min: 0, max: 120, step: 1 } }}
+          helperText="Pacer per-minute limit (Schwab allows ~120/min; 0 = off)"
+        />
+        <TextField
+          label="Max wait for a slot (s)"
+          type="number"
+          value={maxWait}
+          onChange={(e) => setMaxWait(e.target.value)}
+          size="small"
+          slotProps={{ htmlInput: { min: 0, max: 30, step: 0.5 } }}
+          helperText="Wait for a free slot before rejecting (0 = reject immediately)"
+        />
+      </Box>
 
       <Box sx={{ mt: 1.5 }}>
         <Button

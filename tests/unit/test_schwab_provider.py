@@ -537,6 +537,48 @@ async def test_option_calls_go_through_the_pacer(monkeypatch, call: str):
     client.get_quotes.assert_not_awaited()
 
 
+def _runtime_config(**overrides: Any) -> Any:
+    from app.admin.provider_config_repository import ProviderRuntimeConfig
+
+    values: dict[str, Any] = {
+        "provider_name": "schwab",
+        "enabled": True,
+        "timeout_seconds": 10.0,
+        "retry_count": 0,
+        "retry_backoff_seconds": 0.5,
+        "rate_limit_per_sec": 5.0,
+        "circuit_breaker_enabled": False,
+        "circuit_breaker_failure_threshold": 5,
+        "circuit_breaker_reset_seconds": 60.0,
+        "connection_config": {},
+    }
+    return ProviderRuntimeConfig(**{**values, **overrides})
+
+
+def test_configure_applies_admin_pacing_and_keeps_booked_slots():
+    provider = SchwabProvider()
+    pacer = provider._pacer
+    pacer._clock = lambda: 100.0
+    pacer.reserve()
+    config = _runtime_config(
+        rate_limit_per_sec=4,
+        connection_config={"rate_limit_per_min": 60, "rate_limit_max_wait_seconds": 0.5},
+    )
+
+    provider.configure(config)
+
+    assert provider._pacer is pacer and len(pacer._slots) == 1
+    assert (pacer.per_second, pacer.per_minute, pacer.max_wait) == (4, 60, 0.5)
+
+
+def test_configure_without_pacing_fields_uses_settings(monkeypatch):
+    monkeypatch.setattr(settings, "SCHWAB_RATE_LIMIT_PER_MIN", 100)
+    monkeypatch.setattr(settings, "SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS", 1.0)
+    provider = SchwabProvider()
+    provider.configure(_runtime_config(rate_limit_per_sec=5, connection_config={}))
+    assert (provider._pacer.per_minute, provider._pacer.max_wait) == (100, 1.0)
+
+
 def _rate_limit_count() -> float:
     from app.observability.metrics import PROVIDER_RATE_LIMITS
 

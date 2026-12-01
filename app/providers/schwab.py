@@ -155,7 +155,11 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         self._client_lock = asyncio.Lock()
         self.timeout_seconds = settings.SCHWAB_TIMEOUT_SECONDS
         self.rate_limit_per_sec = settings.SCHWAB_RATE_LIMIT_PER_SEC
-        self._pacer = self._build_pacer()
+        self.rate_limit_per_min = settings.SCHWAB_RATE_LIMIT_PER_MIN
+        self.rate_limit_max_wait = settings.SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS
+        self._pacer = RequestPacer(
+            self.rate_limit_per_sec, self.rate_limit_per_min, self.rate_limit_max_wait
+        )
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -168,7 +172,21 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         super().configure(config)
         self.timeout_seconds = config.timeout_seconds
         self.rate_limit_per_sec = config.rate_limit_per_sec
-        self._pacer = self._build_pacer()
+        connection = getattr(config, "connection_config", None) or {}
+        self.rate_limit_per_min = connection.get(
+            "rate_limit_per_min", settings.SCHWAB_RATE_LIMIT_PER_MIN
+        )
+        self.rate_limit_max_wait = float(
+            connection.get(
+                "rate_limit_max_wait_seconds",
+                settings.SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS,
+            )
+        )
+        # Update the limits in place: slots already booked stay booked, so a config
+        # reload cannot open a burst above the limit.
+        self._pacer.per_second = self.rate_limit_per_sec
+        self._pacer.per_minute = self.rate_limit_per_min
+        self._pacer.max_wait = self.rate_limit_max_wait
 
     @property
     def is_paused(self) -> bool:
@@ -399,13 +417,6 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
 
         return self._client
 
-    def _build_pacer(self) -> RequestPacer:
-        return RequestPacer(
-            self.rate_limit_per_sec,
-            settings.SCHWAB_RATE_LIMIT_PER_MIN,
-            settings.SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS,
-        )
-
     async def _check_rate_limit(self) -> None:
         """Wait for a request slot (bounded); reject as rate-limited when none is free.
 
@@ -420,7 +431,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
                 details={
                     "reason": "rate limit exceeded",
                     "rate_limit_per_sec": self.rate_limit_per_sec,
-                    "rate_limit_per_min": settings.SCHWAB_RATE_LIMIT_PER_MIN,
+                    "rate_limit_per_min": self.rate_limit_per_min,
                     "next_slot_seconds": round(exc.wait_needed, 3),
                 },
             ) from exc
