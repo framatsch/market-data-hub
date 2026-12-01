@@ -137,7 +137,7 @@ Ships with release A. Rolling it out to Grafana (overwriting the deployed dashbo
 - [x] 8.2 Logs:
   - `sum(count_over_time({namespace="market-data-hub",container="app"} | json | event="request_completed" [24h]))` within ±5 % of data requests plus failures.
   - F5 query returns rows for `total_ms >= 500`.
-- [ ] 8.3 `history_store_reads{result="revalidate"}` > 0 during the session, and `tail_sync` mostly from the first request per series and day.
+- [x] 8.3 `history_store_reads{result="revalidate"}` > 0 during the session, and `tail_sync` mostly from the first request per series and day. (Session 2026-12-01: revalidate 62. `prices:history` 1d: provider involvement on 58 of 83 first requests per series, but on only 10 of 107 repeats. Those 10 are explained: 6 backfills with a longer `start`, and 4 first successful syncs after a pacer-induced `stale` at 14:31. See README.)
 - [x] 8.4 Grafana MCP `get_dashboard_summary` (uid `mdh-data-sources`) shows the panel set of `doc/observability/mdh-dashboard.json`, so the rolled-out dashboard matches the repository version. (2026-12-01 via Grafana API with the MCP service-account token, because the running MCP server still held the revoked token: provisioned dashboard, loaded 16:23:13Z, JSON identical to the repository apart from id/version.)
 
 ## 9. Before/after acceptance — acceptance gate

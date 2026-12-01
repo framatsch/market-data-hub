@@ -95,7 +95,7 @@ Baseline: 28/34.
 | `mdh_db_pool_wait_seconds_count` > 0 (8.1) | 1149; p95 0.148 s (bursts) |
 | Schwab: no `timeout` from pacer rejections (8.1) | 0 `timeout`; rejections appear as `rate_limited` (306), `mdh_provider_rate_limits_total{provider="schwab"}` = 306 |
 | Explicit zero series | `mdh_provider_rate_limits_total` 10, `mdh_provider_upstream_requests_total` 10, `mdh_cache_concurrent_miss_total` 14 series |
-| `history_store_reads{result="revalidate"}` > 0 (8.3) | 62 (tail_sync 139, stale 46, backfill 13, store 1); evaluation needs a full session, see below |
+| `history_store_reads{result="revalidate"}` > 0 (8.3) | 62 during the session (tail_sync 139, stale 46, backfill 13, store 1), see below |
 
 ## Finding: Schwab per-minute pacer rejects bursts
 
@@ -140,3 +140,27 @@ Preliminary values (13 h since deploy, low n):
   remaining ≈ 370 ms are not attributed to a layer and occur only during the bursts
   (pool wait is excluded from `db_ms` by design; p95 pool wait 0.148 s; the rest is
   probably event-loop/serialisation contention). Re-check in the acceptance window.
+
+## Task 8.3 — tail_sync per series and day
+
+Session 2026-12-01 (all data requests fell inside 14:30–21:00 UTC). Loki
+`request_completed` of history routes, grouped per series (route × symbol ×
+interval) in time order. `postgres+provider` means a blocking provider step
+(tail_sync, backfill or full load).
+
+| `prices:history` 1d | `postgres+provider` | `postgres` |
+|---|---:|---:|
+| first request of the series that day | 58 | 25 |
+| repeat requests | 10 | 97 |
+
+All 10 repeats with provider involvement are explained:
+- 6 (CRON, INTC, IYR, JD, JPM, LOW): the request asked for a longer range
+  (`start` 2023-12-02 instead of 2025-03-21) → backfill, as designed.
+- 4 (QQQ, SPY, I:SPX, I:VIX): their first request at 14:31:15–19 hit the pacer
+  rejections (11 `stale` reads in that 15 s step) and was served stale from the
+  store. The `tail_sync` at 18:55 was the first successful sync of the day.
+  Their later requests (19:41, 19:56) were store-only.
+
+`volatility:*`, `companies:earnings` and `earnings:next` had provider involvement
+on first requests only, except `earnings:next` without a symbol (2 repeats).
+Result: **8.3 passed**.
