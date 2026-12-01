@@ -1,3 +1,12 @@
+## Gates
+
+The change has two gates. A release does not wait for the acceptance gate: the acceptance needs real traffic and the real scrape/Loki/Grafana setup, which exist only after a deploy.
+
+- **Release gate** — tasks 0–7 (code, tests, dashboard JSON, changelog, quality gates). Everything is checked before the release candidate is tagged. The rollback switches stay available: `HISTORY_STORE_REVALIDATE_IN_BACKGROUND=false`, `SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS=0`, and the previous dashboard JSON from git.
+- **Acceptance gate** — tasks marked *(acceptance)* (1.5, 3.9, 4.9) and sections 8 and 9. They run against the deployed release candidate. The change is archived (`/opsx-archive`) only after task 9.3, which is when the delta specs are merged into `openspec/specs/`.
+
+Release plan: releases A, B and C ship together as one release candidate (for example `1.10.0-rc.1`, tagged and built by CI), deployed **before the US session** so that the first full session after the deploy is the measurement window of task 9. One deploy means one deploy marker: set `deploy_markers.labels` and `deploy_markers.buckets` to its time. If the candidate fails the acceptance, fix forward in a new candidate (a new marker restarts the 9.1 window), or use the rollback switches.
+
 ## 0. Prerequisites
 
 - [x] 0.1 Datasource UIDs resolved (VictoriaMetrics `P4169E866C3094E38`, Loki `P8E80F9AEF21F6940`; transfer them to `doc/perf/queries.yaml` in 0.2). Four baseline queries re-run through Grafana (datasource proxy, same token as Grafana MCP) at `time=2026-11-30T18:05:44Z` match `baseline/2026-11-30T1805Z-victoriametrics-24h.json` exactly, so the Grafana path and the port-forward path read the same data.
@@ -9,7 +18,7 @@
 - [x] 1.2 Test: emit `audit_log.info("request_completed", …)` while another thread holds `redirect_stdout(StringIO())`. Assert that the line reaches fd 1 (`capfd`) and is absent from the StringIO. Also assert delivery after `sys.stdout` was replaced permanently.
 - [x] 1.3 `app/providers/lseg.py`: add a `threading.Lock` with double-checked `needs_refresh` around session creation in `_get_session` (`:321-344`). Hold the lock during `_open_session` (`:469-486`).
 - [x] 1.4 Test: three threads call `_get_session` concurrently with a fake `rd.session`. Exactly one `_create_session` runs, and all three get the same session object.
-- [ ] 1.5 Deploy, then check Loki: `sum(count_over_time({namespace="market-data-hub",container="app"} | json | event="request_completed" [1h]))` > 0 after the next VisioTrade burst. The ratio to `sum(increase(mdh_data_requests_total[1h]))` should be ≥ 0.95.
+- [ ] 1.5 *(acceptance)* Deploy, then check Loki: `sum(count_over_time({namespace="market-data-hub",container="app"} | json | event="request_completed" [1h]))` > 0 after the next VisioTrade burst. The ratio to `sum(increase(mdh_data_requests_total[1h]))` should be ≥ 0.95.
 
 ## 2. Release A — route label, explicit zeros and HTTP groups (S1, S7, S9)
 
@@ -45,7 +54,7 @@ Ships with release A. Rolling it out to Grafana (overwriting the deployed dashbo
   - No Prometheus query references the label `endpoint` or `exported_endpoint`.
   - Every panel with a catalogue id uses the catalogue query (variables replaced by `.*`).
   - Panel ids and grid positions are unique and do not overlap.
-- [ ] 3.9 After the dashboard has been rolled out, run every panel query for the last 24 h via Grafana MCP `get_dashboard_panel_queries` and `query_prometheus`/`query_loki_logs`, run every panel query for the last 24 h. Every non-row panel must return ≥ 1 series or an explicit 0. Record the result in the change README.
+- [ ] 3.9 *(acceptance)* After the dashboard has been rolled out, run every panel query for the last 24 h via Grafana MCP `get_dashboard_panel_queries` and `query_prometheus`/`query_loki_logs`, run every panel query for the last 24 h. Every non-row panel must return ≥ 1 series or an explicit 0. Record the result in the change README.
 
 ## 4. Release B — pacing, status semantics, buckets, pool (S3, S5, S6, S8)
 
@@ -62,7 +71,7 @@ Ships with release A. Rolling it out to Grafana (overwriting the deployed dashbo
   - The bucket list equals the spec.
   - Pool wait is excluded from the DB duration.
 - [x] 4.8 Recompute the cardinality budget with the new bucket count (D5, archived D9 method) and record it in `design.md`. It must stay below 5,000 series in total.
-- [ ] 4.9 After deploy, add `deploy_markers.buckets` and create a Grafana annotation tagged `mdh-deploy`.
+- [ ] 4.9 *(acceptance)* After deploy, add `deploy_markers.buckets` and create a Grafana annotation tagged `mdh-deploy`.
 
 ## 5. Release C — revalidate and store round trips (S4, D3, D7)
 
@@ -118,7 +127,7 @@ Ships with release A. Rolling it out to Grafana (overwriting the deployed dashbo
 - [x] 7.2 Update the CHANGELOG (done, under `[Unreleased]`). The version bump per release (`skills/bump_version.py` commits, tags and pushes) is left to the release step. Mark the label rename `endpoint` → `route`, `status="timeout"` → `rate_limited` and the bucket change as BREAKING (metrics).
 - [x] 7.3 Note on the VisioTrade side (memory: it reads `X-FastAPI-Cache`/`Server-Timing`): `X-Data-Source` shifts from `postgres+provider` to `postgres` for revalidated series. No client change is needed.
 
-## 8. Post-deploy verification (via Grafana MCP)
+## 8. Post-deploy verification (via Grafana MCP) — acceptance gate
 
 - [ ] 8.1 Metrics:
   - `count by (route) (mdh_data_requests_total)` → route keys, and no new series with `exported_endpoint`.
@@ -131,7 +140,7 @@ Ships with release A. Rolling it out to Grafana (overwriting the deployed dashbo
 - [ ] 8.3 `history_store_reads{result="revalidate"}` > 0 during the session, and `tail_sync` mostly from the first request per series and day.
 - [ ] 8.4 Grafana MCP `get_dashboard_summary` (uid `mdh-data-sources`) shows the panel set of `doc/observability/mdh-dashboard.json`, so the rolled-out dashboard matches the repository version.
 
-## 9. Before/after acceptance
+## 9. Before/after acceptance — acceptance gate
 
 - [ ] 9.1 After ≥ 1 full US trading session past release C (no deploy markers inside the window), run `mdh-perf-review` with `window=24h` (and `7d` once 7 clean days exist).
 - [ ] 9.2 Evaluate the acceptance targets of `specs/data-performance-baseline/spec.md` (summary):

@@ -164,6 +164,8 @@ The JSON in this repository is the source of truth; it is changed here and revie
 
 ## Migration Plan
 
+The three releases below are developed and tested separately, but shipped together as one release candidate (see `tasks.md`, *Gates*): one deploy gives one clean measurement window and one deploy marker. They can still be rolled out separately if a candidate has to be split.
+
 1. Release A (app): D1 (label `route`), D2 (log delivery), D6 (zeros), D8 (HTTP groups), together with the dashboard changes D9 in `doc/observability/mdh-dashboard.json`. Row F starts receiving data immediately. Roll out the dashboard JSON together with the release (outside this change), and record the release time as `deploy_markers.labels` in `doc/perf/queries.yaml`.
 2. Release B (app): D4 (pacing, `rate_limited`), D5 (buckets), D7 (pool wait metric, settings); record `deploy_markers.buckets`.
 3. Release C (app): D3 (revalidate) and D7 (transaction consolidation).
