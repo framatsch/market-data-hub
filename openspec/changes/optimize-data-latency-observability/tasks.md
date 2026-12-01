@@ -71,7 +71,7 @@ Ships with release A. Rolling it out to Grafana (overwriting the deployed dashbo
   - The bucket list equals the spec.
   - Pool wait is excluded from the DB duration.
 - [x] 4.8 Recompute the cardinality budget with the new bucket count (D5, archived D9 method) and record it in `design.md`. It must stay below 5,000 series in total.
-- [ ] 4.9 *(acceptance)* After deploy, add `deploy_markers.buckets` and create a Grafana annotation tagged `mdh-deploy`. (Markers set to 2026-12-01T06:23:16Z. Annotation open: the Grafana service account has the Viewer role, `POST /api/annotations` is denied with `annotations:create` missing.)
+- [x] 4.9 *(acceptance)* After deploy, add `deploy_markers.buckets` and create a Grafana annotation tagged `mdh-deploy`. (Markers set to 2026-12-01T06:23:16Z. Annotation id 1 on dashboard `mdh-data-sources`, tags `mdh-deploy`, `1.10.0-rc.1`, created after the service account got the Admin role.)
 
 ## 5. Release C — revalidate and store round trips (S4, D3, D7)
 

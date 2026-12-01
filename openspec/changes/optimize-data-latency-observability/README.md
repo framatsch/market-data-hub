@@ -15,10 +15,9 @@ commit `4bcf28a` / ArgoCD.
 
 `/health` reports `1.10.0-rc.1`. `doc/perf/queries.yaml` `deploy_markers.labels` and
 `deploy_markers.buckets` are set to 2026-12-01T06:23:16Z.
-The Grafana annotation (tag `mdh-deploy`) is **not created yet**. After the token
-renewal the service account authenticates, but it has the Viewer role:
-`POST /api/annotations` (dashboard-scoped and organisation-wide) is denied with
-"Permissions needed: annotations:create".
+Grafana annotation: id 1 on dashboard `mdh-data-sources` at 2026-12-01T06:23:16Z,
+tags `mdh-deploy`, `1.10.0-rc.1` (created after the service account got the Admin
+role; with the Viewer role `POST /api/annotations` was denied).
 
 ## Access path of this check
 
