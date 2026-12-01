@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0-rc.1] - 2026-12-01
+
 Release candidate: roll out before a US session and run the acceptance of `openspec/changes/optimize-data-latency-observability` (tasks 8 and 9) against it. Rollback switches: `HISTORY_STORE_REVALIDATE_IN_BACKGROUND=false`, `SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS=0`.
 
 ### Added
