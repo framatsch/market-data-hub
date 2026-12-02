@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0-rc.2] - 2026-12-02
+
 ### Fixed
 
 - History store: background revalidations are bounded per process (`HISTORY_STORE_REVALIDATE_CONCURRENCY`, default 2). A burst of store answers (VisioTrade loading ~80 daily series) started ~10 background Schwab calls per second, filled the pacer queue and got foreground option-chain calls rejected with `503 PROVIDER_TIMEOUT`.
