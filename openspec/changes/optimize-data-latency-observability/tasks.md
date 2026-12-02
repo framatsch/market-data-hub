@@ -141,9 +141,16 @@ Ships with release A. Rolling it out to Grafana (overwriting the deployed dashbo
 - [x] 8.3 `history_store_reads{result="revalidate"}` > 0 during the session, and `tail_sync` mostly from the first request per series and day. (Session 2026-12-01: revalidate 62. `prices:history` 1d: provider involvement on 58 of 83 first requests per series, but on only 10 of 107 repeats. Those 10 are explained: 6 backfills with a longer `start`, and 4 first successful syncs after a pacer-induced `stale` at 14:31. See README.)
 - [x] 8.4 Grafana MCP `get_dashboard_summary` (uid `mdh-data-sources`) shows the panel set of `doc/observability/mdh-dashboard.json`, so the rolled-out dashboard matches the repository version. (2026-12-01 via Grafana API with the MCP service-account token, because the running MCP server still held the revoked token: provisioned dashboard, loaded 16:23:13Z, JSON identical to the repository apart from id/version.)
 
+## 10. Release candidate 1.10.0-rc.2 — fixes from the acceptance of rc.1
+
+- [x] 10.1 Bound background revalidations: `HISTORY_STORE_REVALIDATE_CONCURRENCY` (default 2, `.env.example`), per-process semaphore in `HistorySync`, acquired before any provider call of `_revalidate` (design D3 amendment).
+- [x] 10.2 Do not hold the series lock during the background provider call: split `_tail` into `_tail_load`/`_tail_apply`; discard the background result when `runtime.generation` changed (a blocking request step ran meanwhile).
+- [x] 10.3 Integration tests: a request during a running background load answers without waiting; two background loads with concurrency 1 never overlap; a background result is discarded after a forced tail sync. All three fail on the rc.1 code (the last one deadlocks there).
+- [ ] 10.4 Release `1.10.0-rc.2` (`skills/bump_version.py`), deploy via k3s-deploy before a US session; the session after the deploy is the window of task 9.1.
+
 ## 9. Before/after acceptance — acceptance gate
 
-- [ ] 9.1 After ≥ 1 full US trading session past release C (no deploy markers inside the window), run `mdh-perf-review` with `window=24h` (and `7d` once 7 clean days exist).
+- [ ] 9.1 After ≥ 1 full US trading session past release C (no deploy markers inside the window; since task 10: past `1.10.0-rc.2`, window bounded to the session 14:30–21:00 UTC), run `mdh-perf-review` with `window=24h` (and `7d` once 7 clean days exist).
 - [ ] 9.2 Evaluate the acceptance targets of `specs/data-performance-baseline/spec.md` (summary):
 
   | Target | Baseline | Goal |

@@ -43,8 +43,15 @@ def bar(day: date) -> PriceBar:
     start = datetime(day.year, day.month, day.day, tzinfo=UTC)
     value = Decimal(100)
     return PriceBar(
-        symbol="AAPL", start=start, end=start, open=value, high=value + 1,
-        low=value - 1, close=value, volume=10, provider="ibkr",
+        symbol="AAPL",
+        start=start,
+        end=start,
+        open=value,
+        high=value + 1,
+        low=value - 1,
+        close=value,
+        volume=10,
+        provider="ibkr",
         source_instrument="AAPL.US",
     )
 
@@ -59,7 +66,9 @@ class FakeProvider:
 
     async def __call__(self, start: datetime, end: datetime) -> Loaded[PriceBar]:
         self.calls.append((start, end))
-        items = [b for d, b in sorted(self.bars.items()) if start.date() <= d <= end.date()]
+        items = [
+            b for d, b in sorted(self.bars.items()) if start.date() <= d <= end.date()
+        ]
         return Loaded(items=items, source_instrument="AAPL.US")
 
 
@@ -248,3 +257,89 @@ async def test_disabled_flag_restores_blocking_tail_sync(db, monkeypatch):
 
     assert result.result == "tail_sync"
     assert len(prov.calls) == 2
+
+
+class GatedProvider:
+    """Wraps a provider: every call waits for `gate`; counts calls inside the provider."""
+
+    def __init__(self, inner: FakeProvider) -> None:
+        self.inner, self.gate = inner, asyncio.Event()
+        self.entered = asyncio.Event()
+        self.active = self.peak = 0
+
+    async def __call__(self, start: datetime, end: datetime) -> Loaded[PriceBar]:
+        self.active += 1
+        self.peak = max(self.peak, self.active)
+        self.entered.set()
+        try:
+            await self.gate.wait()
+            return await self.inner(start, end)
+        finally:
+            self.active -= 1
+
+
+async def test_request_does_not_wait_for_a_running_revalidation(db):
+    """The series lock is not held during the background provider call (D3)."""
+    sync, prov = HistorySync(), FakeProvider(date(2026, 10, 1), date(2026, 11, 13))
+    await serve(sync, prov, WED_SESSION)
+    gated = GatedProvider(prov)
+    later = WED_SESSION + timedelta(minutes=20)
+
+    await serve(sync, gated, later)
+    await asyncio.wait_for(
+        gated.entered.wait(), 5
+    )  # background load is in the provider
+
+    second = await asyncio.wait_for(
+        serve(sync, gated, later + timedelta(seconds=30)), 2
+    )
+
+    assert second.result == "revalidate" and not second.stale
+    gated.gate.set()
+    await settle()
+    assert len(prov.calls) == 2  # still a single tail load
+    follow_up = await serve(sync, prov, later + timedelta(minutes=1))
+    assert follow_up.items[-1].start.date() == date(2026, 11, 11)
+
+
+async def test_background_revalidations_are_bounded(db, monkeypatch):
+    monkeypatch.setattr(settings, "HISTORY_STORE_REVALIDATE_CONCURRENCY", 1)
+    sync, prov = HistorySync(), FakeProvider(date(2026, 10, 1), date(2026, 11, 13))
+    other = SeriesKey("prices", "MSFT", "ibkr", "1d")
+    await serve(sync, prov, WED_SESSION)
+    await sync.serve(other, PROFILE, START, WED_SESSION, prov, now=WED_SESSION)
+    gated = GatedProvider(prov)
+    later = WED_SESSION + timedelta(minutes=20)
+
+    await serve(sync, gated, later)
+    await sync.serve(other, PROFILE, START, later, gated, now=later)
+    await asyncio.wait_for(gated.entered.wait(), 5)
+    await asyncio.sleep(0.05)
+
+    assert gated.active == 1  # the second revalidation queues in MDH
+    gated.gate.set()
+    await settle()
+    assert gated.peak == 1
+    assert len(prov.calls) == 4  # two full loads, two tail loads
+
+
+async def test_background_load_is_discarded_after_a_blocking_sync(db):
+    sync, prov = HistorySync(), FakeProvider(date(2026, 10, 1), date(2026, 11, 13))
+    await serve(sync, prov, WED_SESSION)
+    gated = GatedProvider(prov)
+    later = WED_SESSION + timedelta(minutes=20)
+
+    await serve(sync, gated, later)
+    await asyncio.wait_for(gated.entered.wait(), 5)
+    forced = await serve(sync, prov, later + timedelta(seconds=10), force=True)
+    assert forced.result == "tail_sync"
+    gated.gate.set()
+    await settle()
+
+    async with engine.session_scope() as session:
+        from app.store import repository
+
+        series = await repository.get_series(session, KEY)
+    assert series.synced_at == later + timedelta(
+        seconds=10
+    )  # not overwritten by the older load

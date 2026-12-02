@@ -133,6 +133,7 @@ settings stay in SQLite (`KEYS_DB_PATH`) in both cases.
 | `DATABASE_URL` | empty (disabled) | e.g. `postgresql://user:pass@host:5432/mdh` |
 | `HISTORY_STORE_RESYNC_SECONDS` | 300 | minimum interval between top-up calls per series |
 | `HISTORY_STORE_REVALIDATE_IN_BACKGROUND` | true | answer daily/weekly/monthly price and IV series from the store and load the forming period in the background (see below); `false` restores blocking top-up calls |
+| `HISTORY_STORE_REVALIDATE_CONCURRENCY` | 2 | background loads running at the same time per process; the rest wait in MDH, so a burst of store answers cannot fill a provider's request pacer ahead of foreground calls |
 | `STORE_POOL_SIZE`, `STORE_POOL_MAX_OVERFLOW` | 10, 10 | PostgreSQL connection pool; wait time is exported as `mdh_db_pool_wait_seconds` |
 | `HISTORY_STORE_OVERLAP_BARS` | 5 (2–30) | newest stored bars re-read to detect split revisions |
 | `HISTORY_STORE_MIGRATE_ON_STARTUP` | true | apply Alembic migrations at startup (advisory lock) |

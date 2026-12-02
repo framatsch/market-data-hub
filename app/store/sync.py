@@ -218,7 +218,7 @@ def plan(
     first_open = (
         profile.first_open(now) if revalidate or profile.dataset != "iv" else None
     )
-    due =coverage.covered_to < newest or (first_open is not None and re >= first_open)
+    due = coverage.covered_to < newest or (first_open is not None and re >= first_open)
     if due and not throttled:
         only_forming = (
             revalidate
@@ -274,6 +274,9 @@ class _Runtime:
     forming: list[Any] = field(default_factory=list)
     last_error: str | None = None
     refreshing: "asyncio.Task[None] | None" = None  # background tail load, if any
+    # Bumped by every blocking provider step of a request: a background load that
+    # ran without the lock is discarded when the series was synchronised meanwhile.
+    generation: int = 0
 
 
 class HistorySync:
@@ -281,6 +284,21 @@ class HistorySync:
 
     def __init__(self) -> None:
         self._runtime: dict[SeriesKey, _Runtime] = {}
+        self._revalidate_slots: asyncio.Semaphore | None = None
+        self._revalidate_loop: asyncio.AbstractEventLoop | None = None
+
+    def _slots(self) -> asyncio.Semaphore:
+        """Bound background revalidations (HISTORY_STORE_REVALIDATE_CONCURRENCY).
+
+        Created per event loop, so tests with a fresh loop never see a bound semaphore.
+        """
+        loop = asyncio.get_running_loop()
+        if self._revalidate_slots is None or self._revalidate_loop is not loop:
+            self._revalidate_slots = asyncio.Semaphore(
+                settings.HISTORY_STORE_REVALIDATE_CONCURRENCY
+            )
+            self._revalidate_loop = loop
+        return self._revalidate_slots
 
     def _state(self, key: SeriesKey) -> _Runtime:
         return self._runtime.setdefault(key, _Runtime())
@@ -390,6 +408,8 @@ class HistorySync:
         blocking = [step for step in steps if step.kind != "revalidate"]
         result = "reload" if reloaded_for_source else label_of(steps)
         stale_reason: str | None = None
+        if blocking:
+            runtime.generation += 1
         try:
             for step in blocking:
                 reloaded, series = await self._run_step(
@@ -526,43 +546,11 @@ class HistorySync:
         response_meta.begin()
         structlog.contextvars.clear_contextvars()
         try:
-            async with runtime.lock:
-                async with engine.session_scope(operation="read") as session:
-                    series = await repository.get_series(session, key)
-                if series is None or series.covered_to is None:
-                    return
-                attempt = series.last_attempt
-                if (
-                    attempt is not None
-                    and (now - attempt).total_seconds()
-                    < settings.HISTORY_STORE_RESYNC_SECONDS
-                ):
-                    return  # a request synchronised the series in the meantime
-                try:
-                    await self._tail(key, profile, series, loader, now, runtime)
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    # Every failure counts as an attempt (sync_failed_at), so the
-                    # resync interval throttles retries. Only transient provider
-                    # errors mark later answers stale, as in the request path;
-                    # unexpected errors do too, since the forming period is unknown.
-                    reason = (
-                        exc.code if isinstance(exc, AppError) else type(exc).__name__
-                    )
-                    stale = not isinstance(exc, AppError) or is_transient(exc)
-                    runtime.last_error = reason if stale else None
-                    logger.warning(
-                        "History store: background revalidation of %s failed: %s",
-                        key.symbol,
-                        reason,
-                    )
-                    async with engine.session_scope(operation="write") as session:
-                        await repository.update_series(
-                            session, series.id, sync_failed_at=now
-                        )
-                else:
-                    runtime.last_error = None
+            # Queue here, not in the provider's pacer: at most
+            # HISTORY_STORE_REVALIDATE_CONCURRENCY background calls compete with
+            # foreground requests for provider slots.
+            async with self._slots():
+                await self._revalidate_tail(key, profile, loader, now, runtime)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -575,6 +563,60 @@ class HistorySync:
             engine.failed(exc)
         finally:
             runtime.refreshing = None
+
+    async def _revalidate_tail(
+        self,
+        key: SeriesKey,
+        profile: Profile,
+        loader: Loader[Any],
+        now: datetime,
+        runtime: _Runtime,
+    ) -> None:
+        """Tail load of a revalidation; the series lock is not held during the provider call.
+
+        Requests for the series keep answering from the store while the provider
+        loads (D3). The lock is taken for the throttle check and again for the write.
+        """
+        async with runtime.lock:
+            async with engine.session_scope(operation="read") as session:
+                series = await repository.get_series(session, key)
+            if series is None or series.covered_to is None:
+                return
+            attempt = series.last_attempt
+            if (
+                attempt is not None
+                and (now - attempt).total_seconds()
+                < settings.HISTORY_STORE_RESYNC_SECONDS
+            ):
+                return  # a request synchronised the series in the meantime
+        try:
+            generation = runtime.generation
+            stored, loaded = await self._tail_load(profile, series, loader, now)
+            async with runtime.lock:
+                if runtime.generation != generation:
+                    return  # a request synchronised the series during the load
+                await self._tail_apply(
+                    key, profile, series, loader, now, runtime, stored, loaded
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # Every failure counts as an attempt (sync_failed_at), so the resync
+            # interval throttles retries. Only transient provider errors mark later
+            # answers stale, as in the request path; unexpected errors do too, since
+            # the forming period is unknown.
+            reason = exc.code if isinstance(exc, AppError) else type(exc).__name__
+            stale = not isinstance(exc, AppError) or is_transient(exc)
+            runtime.last_error = reason if stale else None
+            logger.warning(
+                "History store: background revalidation of %s failed: %s",
+                key.symbol,
+                reason,
+            )
+            async with engine.session_scope(operation="write") as session:
+                await repository.update_series(session, series.id, sync_failed_at=now)
+        else:
+            runtime.last_error = None
 
     @staticmethod
     def _covers(profile: Profile, series: Series, rs: datetime) -> bool:
@@ -720,6 +762,19 @@ class HistorySync:
         now: datetime,
         runtime: _Runtime,
     ) -> tuple[bool, Series]:
+        stored, loaded = await self._tail_load(profile, series, loader, now)
+        return await self._tail_apply(
+            key, profile, series, loader, now, runtime, stored, loaded
+        )
+
+    async def _tail_load(
+        self,
+        profile: Profile,
+        series: Series,
+        loader: Loader[Any],
+        now: datetime,
+    ) -> tuple[list[Any], Loaded[Any]]:
+        """Read the newest stored items and load the tail from the provider."""
         overlap = settings.HISTORY_STORE_OVERLAP_BARS
         async with engine.session_scope(operation="read") as session:
             stored: list[Any]
@@ -733,7 +788,21 @@ class HistorySync:
             if stored
             else series.covered_to
         )
-        loaded = await loader(tail_start, now)
+        return stored, await loader(tail_start, now)
+
+    async def _tail_apply(
+        self,
+        key: SeriesKey,
+        profile: Profile,
+        series: Series,
+        loader: Loader[Any],
+        now: datetime,
+        runtime: _Runtime,
+        stored: list[Any],
+        loaded: Loaded[Any],
+    ) -> tuple[bool, Series]:
+        """Store a loaded tail (or reload the series when stored bars were revised)."""
+        assert series.covered_to is not None
         closed, forming = self._split(profile, loaded.items, now)
         runtime.forming = forming
         by_position = {profile.position(item): item for item in loaded.items}

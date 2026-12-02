@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- History store: background revalidations are bounded per process (`HISTORY_STORE_REVALIDATE_CONCURRENCY`, default 2). A burst of store answers (VisioTrade loading ~80 daily series) started ~10 background Schwab calls per second, filled the pacer queue and got foreground option-chain calls rejected with `503 PROVIDER_TIMEOUT`.
+- History store: a background revalidation no longer holds the series lock while it waits for the provider, so requests for the same series keep being answered from the store; its result is discarded when a request synchronised the series meanwhile.
+
 ### Changed
 
 - Schwab pacer: `SCHWAB_RATE_LIMIT_PER_MIN` defaults to `0` (per-minute window off). With 110 the pacer rejected 306 calls of two VisioTrade bursts at once (`503 PROVIDER_TIMEOUT`, `rate_limited`), although Schwab had accepted up to 174 calls per minute without HTTP 429. The per-second limit (5) with the 2 s wait stays. The window can still be set in the Admin UI.

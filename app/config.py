@@ -182,6 +182,10 @@ class Settings(BaseSettings):
     # Answer closed-bar-complete daily/weekly/monthly price and IV series from the
     # store and load the forming period in the background (stale-while-revalidate)
     HISTORY_STORE_REVALIDATE_IN_BACKGROUND: bool = True
+    # Background revalidations running at the same time (per process). They queue
+    # here instead of in a provider's request pacer, so foreground calls never wait
+    # behind more than this many background calls.
+    HISTORY_STORE_REVALIDATE_CONCURRENCY: int = Field(default=2, ge=1, le=20)
     STORE_POOL_SIZE: int = Field(default=10, ge=1)
     STORE_POOL_MAX_OVERFLOW: int = Field(default=10, ge=0)
     HISTORY_STORE_OVERLAP_BARS: int = Field(default=5, ge=2, le=30)
