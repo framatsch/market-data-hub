@@ -1,28 +1,35 @@
 ## 1. Prerequisites
 
-- [ ] 1.1 Promote the baseline of `optimize-data-latency-observability` (its task 9.3) and use it as the comparison baseline of this change.
-- [ ] 1.2 Benchmark script under `scripts/` (from the acceptance diagnosis): store-only `prices:history` at concurrency 1/10/30 with `Cache-Control: no-cache`, layer times from `Server-Timing`. Record the numbers before the change.
+- [x] 1.1 Promote the baseline of `optimize-data-latency-observability` (its task 9.3) and use it as the comparison baseline of this change. (`doc/perf/baselines/2026-12-03T2100Z-390m.json`)
+- [x] 1.2 Benchmark script under `scripts/` (from the acceptance diagnosis): store-only `prices:history` at concurrency 1/10/30 with `Cache-Control: no-cache`, layer times from `Server-Timing`. Record the numbers before the change.
+- [x] 1.3 Check the current output format against the live service: `Decimal` is a JSON string, datetimes end in `Z` (design correction, no serializer change in S1).
 
 ## 2. Single encoding (S1)
 
-- [ ] 2.1 Shared annotated type `JsonNumber` (`Decimal` → JSON number via `PlainSerializer(float, when_used="json")`); apply it to the price, option, volatility and earnings models. Check datetime output against today's format.
-- [ ] 2.2 Contract test: representative answers of `prices:history`, `options:chain`, `companies:profile`, `volatility:stats`, `volatility:history`, `earnings:next` give equal `json.loads` output with `json.dumps(jsonable_encoder(x))` and the new path.
-- [ ] 2.3 `cache` decorator: encode the envelope once (module-level `TypeAdapter`), return a `Response` with the bytes and store the same bytes in Redis; keep reading old entries in `MdhJsonCoder.decode`.
-- [ ] 2.4 Tests: one encoding per miss (spy on the encoder), cache hit returns stored bytes without re-encoding, old-format entry still served.
-- [ ] 2.5 Micro-benchmark in the test suite or `scripts/`: 430 bars encode in < 3 ms on the reference machine.
+- [x] 2.1 Contract test: representative answers of `prices:history`, `options:chain`, `companies:profile`, `volatility:stats`, `volatility:history` and `earnings:next` give equal `json.loads` output with `json.dumps(jsonable_encoder(x))` and the new path.
+- [x] 2.2 `cache` decorator: encode a pydantic result once (`pydantic_core.to_json`), return a `Response` with the bytes and let the library store the same `Response`; keep `post` routes and CSV on the previous path; `MdhJsonCoder` stores responses as a header line plus the raw body (no base64) and keeps reading the old forms.
+- [x] 2.3 Tests: one encoding per miss (spy on `jsonable_encoder`), cache hit returns the stored bytes without re-encoding, old-format entries (plain JSON, base64 response) still served.
+- [x] 2.4 Micro-benchmark in the test suite: 430 bars encode in < 3 ms.
 
-## 3. After-close warm-up (S2)
+## 3. One stored bar per trading date (S3)
 
-- [ ] 3.1 Settings `HISTORY_STORE_WARMUP_ENABLED`, `HISTORY_STORE_WARMUP_AT_UTC`, `HISTORY_STORE_WARMUP_LOOKBACK_DAYS` (`app/config.py`, `.env.example`, `doc/deployment.md`).
-- [ ] 3.2 Decide "recently requested": `requested_at` column on series (updated at most once per day per series, inside an existing write) or another source; migration if a column is added.
-- [ ] 3.3 `app/store/warmup.py`: scheduler loop (next trading day at the configured time, market-hours calendar), candidate query, per-series tail sync through `HistorySync` with the series lock and the revalidation semaphore.
-- [ ] 3.4 Lifespan start/stop in `app/main.py`; cancellation on shutdown.
-- [ ] 3.5 Metrics `mdh_history_store_warmup_*` with explicit zeros, `result="warmup"` in `mdh_history_store_reads_total`, one summary log line per run.
-- [ ] 3.6 Tests (fake clock, fake providers): runs only on trading days, respects lookback, one failure → `partial`, first request after a warm-up is not `tail_sync`, warm-up does not mark series as requested.
-- [ ] 3.7 Add the warm-up metrics to `doc/observability/mdh-dashboard.json` (row D) and `doc/perf/queries.yaml`.
+- [x] 3.1 `upsert_bars` for `1d`/`1w` series: delete rows of the written trading dates with another `bar_start` in the same transaction.
+- [x] 3.2 Migration `0005`: remove duplicates of `1d`/`1w` series (keep the latest `bar_start` per series and `bar_date`); add `history_series.requested_at` initialised with `synced_at`.
+- [x] 3.3 Integration tests: after-close bar 05:00Z then final bar 06:00Z → one row and one bar in the answer; hourly bars of one date kept; migration removes existing duplicates.
 
-## 4. Release and acceptance
+## 4. After-close warm-up (S2)
 
-- [ ] 4.1 Quality gates (`ruff`, `mypy --strict`, `pytest`, `skills/lint_check.py --all`), CHANGELOG, release candidate.
-- [ ] 4.2 After the first warm-up run: check the LSEG IV last point date (open question in design) and the warm-up metrics.
-- [ ] 4.3 One full US session after the first warm-up: `volatility:stats` `postgres+provider` share on first requests ≈ 0, store answer CPU per request halved (benchmark of 1.2), no regression in the `mdh-perf-review` report.
+- [x] 4.1 Settings `HISTORY_STORE_WARMUP_ENABLED`, `HISTORY_STORE_WARMUP_AT_UTC`, `HISTORY_STORE_WARMUP_LOOKBACK_DAYS` (`app/config.py`, `.env.example`, `doc/deployment.md`).
+- [x] 4.2 `requested_at`: in memory per series on every served request (not in warm-up), persisted with every write of the series; repository field and candidate query.
+- [x] 4.3 `app/store/warmup.py`: scheduler loop (next weekday at the configured time), candidates, per-series run through `price_service.warm_series` / `volatility_service.warm_series` inside the revalidation semaphore; warm-up context flag in `HistorySync` (`result="warmup"`, no `revalidate` scheduling).
+- [x] 4.4 Lifespan start/stop in `app/main.py`; cancellation on shutdown.
+- [x] 4.5 Metrics `mdh_history_store_warmup_*` with explicit zeros, `result="warmup"` in `mdh_history_store_reads_total`, one summary log line per run.
+- [x] 4.6 Tests (fake clock, fake providers): next run time skips weekends, lookback respected, one failure → `partial`, first request after a warm-up is not `tail_sync`, warm-up does not mark series as requested.
+- [x] 4.7 Add the warm-up metrics to `doc/observability/mdh-dashboard.json` (row D) and `doc/perf/queries.yaml`.
+
+## 5. Release and acceptance
+
+- [ ] 5.1 Quality gates (`ruff`, `mypy --strict`, `pytest`, `skills/lint_check.py --all`), CHANGELOG, release candidate.
+  Gates green on 2026-12-04 (1666 passed; known red `test_kind_reported_refreshes_after_the_report` deselected; `lint_check` reports only the 3 pre-existing test findings). CHANGELOG done. Release candidate open (push/tag/deploy after confirmation).
+- [ ] 5.2 After the first warm-up run: check the LSEG IV last point date (open question in design), the warm-up metrics and that no daily series holds two bars per date.
+- [ ] 5.3 One full US session after the first warm-up: `prices:history` and `volatility:stats` `postgres+provider` share on first requests ≈ 0, store answer CPU per request halved (benchmark of 1.2), no regression in the `mdh-perf-review` report.

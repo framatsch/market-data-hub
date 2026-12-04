@@ -1,3 +1,16 @@
+## ADDED Requirements
+
+### Requirement: One stored bar per trading date
+For a `1d` or `1w` series the store SHALL hold at most one bar per trading date. When a provider returns a bar for a trading date that is already stored with a different start timestamp, the stored bar SHALL be replaced by the returned one in the same write transaction. Existing duplicates SHALL be removed by a migration that keeps the bar with the latest start per series and trading date.
+
+#### Scenario: After-close bar and final bar
+- **WHEN** a daily bar of 3 December stamped 2026-12-03T05:00:00Z was stored after the close and the provider returns the bar of 3 December stamped 2026-12-03T06:00:00Z the next day
+- **THEN** the store holds only the bar stamped 06:00Z for 3 December and the response contains one bar for that date
+
+#### Scenario: Hourly series unaffected
+- **WHEN** an hourly series stores seven bars of one trading date
+- **THEN** all seven bars are kept
+
 ## MODIFIED Requirements
 
 ### Requirement: History store metric

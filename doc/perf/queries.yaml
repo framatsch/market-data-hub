@@ -301,6 +301,19 @@ queries:
     group_by: [dataset, result]
     query: 'sum by (dataset, result) (increase(mdh_history_store_reads_total[{{window}}])) > 0'
 
+  # After-close warm-up (change optimize-store-answer-path); explicit zeros, no "> 0".
+  - id: history_store_warmup_runs
+    datasource: metrics
+    kind: count
+    group_by: [status]
+    query: 'sum by (status) (increase(mdh_history_store_warmup_runs_total[{{window}}]))'
+
+  - id: history_store_warmup_series
+    datasource: metrics
+    kind: count
+    group_by: [dataset, result]
+    query: 'sum by (dataset, result) (increase(mdh_history_store_warmup_series_total[{{window}}]))'
+
   # ---- Redis -----------------------------------------------------------------
   - id: redis_count
     datasource: metrics

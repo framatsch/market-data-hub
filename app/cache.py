@@ -441,23 +441,37 @@ async def mdh_key_builder(
     return _compose_key(path, symbol, params)
 
 
+# Cached responses: this marker, one JSON header line, then the raw body (no base64).
+_RESPONSE_MARKER = b"MDHR1"
+
+
 class MdhJsonCoder(JsonCoder):
     @classmethod
     def encode(cls, value: Any) -> bytes:
         if isinstance(value, Response):
-            return json.dumps(
+            header = json.dumps(
                 {
-                    "_mdh_response": True,
-                    "body": base64.b64encode(value.body).decode(),
                     "status": value.status_code,
                     "media_type": value.media_type,
                     "headers": dict(value.headers),
-                }
+                },
+                separators=(",", ":"),
             ).encode()
+            return _RESPONSE_MARKER + header + b"\n" + bytes(value.body)
         return json.dumps(jsonable_encoder(value)).encode()
 
     @classmethod
     def decode(cls, value: bytes) -> Any:
+        if value.startswith(_RESPONSE_MARKER):
+            header, body = value[len(_RESPONSE_MARKER) :].split(b"\n", 1)
+            meta = json.loads(header)
+            return Response(
+                body,
+                status_code=meta["status"],
+                media_type=meta["media_type"],
+                headers=meta["headers"],
+            )
+        # Entries of 1.10.0 and older: plain JSON or a base64 response document.
         decoded = json.loads(value)
         if isinstance(decoded, dict) and decoded.get("_mdh_response") is True:
             return Response(
@@ -484,7 +498,9 @@ def cache(
     def decorate(
         func: Callable[P, Awaitable[R]],
     ) -> Callable[P, Awaitable[R | Response]]:
-        cached = library_cache(expire=expire, namespace=key)(func)
+        # A `post` hook adapts the decoded result per request: keep the model path.
+        target = func if post is not None else _encode_once(func)
+        cached = library_cache(expire=expire, namespace=key)(target)
 
         @wraps(cached)
         async def adapted(*args: P.args, **kwargs: P.kwargs) -> R | Response:
@@ -521,6 +537,28 @@ def cache(
         return adapted
 
     return decorate
+
+
+def _encode_once(
+    func: Callable[P, Awaitable[R]],
+) -> Callable[P, Awaitable[R | Response]]:
+    """Encode a pydantic result once; the same bytes are the body and the cache entry.
+
+    pydantic-core's JSON mode is what `jsonable_encoder` produced before (it dumps
+    models with `mode="json"` first), without the pure-Python walk over the result.
+    """
+
+    @wraps(func)
+    async def encoded(*args: P.args, **kwargs: P.kwargs) -> R | Response:
+        result = await func(*args, **kwargs)
+        if isinstance(result, BaseModel):
+            return Response(
+                content=result.__pydantic_serializer__.to_json(result, by_alias=True),
+                media_type="application/json",
+            )
+        return result
+
+    return encoded
 
 
 async def cached_call(

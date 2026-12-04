@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/perf_collect.py --at <RFC 3339>`: evaluate the catalogue at a fixed UTC time, for windows bounded to one US session (`--window 390m --at 2026-12-03T21:00:00Z`).
+- After-close warm-up of the history store: once per weekday at `HISTORY_STORE_WARMUP_AT_UTC` (default `22:15`) every daily/weekly/monthly price series and IV series requested within `HISTORY_STORE_WARMUP_LOOKBACK_DAYS` (default 5) loads its newest closed bar, so the first request of the next session is a store answer instead of a blocking provider call (`HISTORY_STORE_WARMUP_ENABLED`, default `true`). Runs through the request's store path (series lock, pacer) inside the revalidation slots. New metrics `mdh_history_store_warmup_runs_total{status}`, `mdh_history_store_warmup_series_total{dataset,result}`, `mdh_history_store_warmup_duration_seconds`, result `warmup` in `mdh_history_store_reads_total`; dashboard panels D6/D7 and catalogue entries.
+- `history_series.requested_at` (migration `0005`): last served request of a series, kept in memory and persisted with the series' next write; the warm-up does not count as a request.
+- `scripts/store_bench.py`: store-only `prices:history` latency per concurrency level with `Server-Timing` layer times.
+
+### Changed
+
+- Performance baseline: `doc/perf/baselines/CURRENT` now names `2026-12-03T2100Z-390m.json`, the US session of 2026-12-03 on `1.10.0-rc.2`. Compared with the 2026-11-30 baseline: `prices:history` mean 1.06 s → 0.28 s and p95 2.23 s → 0.81 s, `postgres` p95 0.60 s → 0.15 s, DB read p95 208 ms → 30 ms, provider error ratio 2.45 % → 0.63 %, Loki and metrics count the same 1228 requests, all 36 dashboard panels have data. Accepted deviations from the acceptance targets: `postgres+provider` share 35.5 % and p95 2.67 s (first request of a series per day blocks on the provider; follow-up change `optimize-store-answer-path`), store transactions per store answer 3.9 (includes background revalidations), Redis hit ratios of `companies:profile` and `volatility:stats` (request pattern against the TTLs, no code change).
+- OpenSpec change `optimize-data-latency-observability` archived; its delta specs are merged into `openspec/specs/`.
+- Cached JSON data answers are encoded once with pydantic-core; the same bytes are the HTTP body and the Redis entry, and a cache hit returns them without decoding. The JSON is unchanged (Decimal values stay strings, timestamps keep `Z`); only whitespace is more compact. Redis stores responses as a header line plus the raw body instead of base64; entries of older releases stay readable. Routes with a per-request `post` hook (`earnings:next`) and CSV keep the previous path.
+
+### Fixed
+
+- History store: daily and weekly series held two bars for one trading date when a load right after the close stored the bar stamped New York midnight and Schwab later returned it stamped Chicago midnight (211 dates in 86 series on 2026-12-04). Clients received two candles for the day and derived weekly/monthly bars counted the volume twice. A write now replaces other stamps of the same dates; migration `0005` removes the existing duplicates, keeping the latest stamp.
+
 ## [1.10.0-rc.2] - 2026-12-02
 
 ### Fixed

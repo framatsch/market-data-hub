@@ -2933,13 +2933,156 @@
       }
     },
     {
+      "id": 43,
+      "type": "bargauge",
+      "title": "D6 History store warm-up runs",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "After-close warm-up runs by outcome (ok, partial, failed) in the time range; one run per weekday at HISTORY_STORE_WARMUP_AT_UTC.",
+      "gridPos": {
+        "x": 0,
+        "y": 69,
+        "w": 8,
+        "h": 6
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "sum by (status) (increase(mdh_history_store_warmup_runs_total[$__range]))",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{status}}",
+          "catalogue_id": "history_store_warmup_runs"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "partial"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "failed"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 44,
+      "type": "bargauge",
+      "title": "D7 History store warm-up series",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Series handled by the after-close warm-up: synced (a closed bar or IV point loaded), skipped (already complete), failed (the next request blocks as without warm-up).",
+      "gridPos": {
+        "x": 8,
+        "y": 69,
+        "w": 16,
+        "h": 6
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "sum by (dataset, result) (increase(mdh_history_store_warmup_series_total[$__range]))",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{dataset}} {{result}}",
+          "catalogue_id": "history_store_warmup_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
       "id": 27,
       "type": "row",
       "title": "Row E — Provider latency and errors",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 69,
+        "y": 75,
         "w": 24,
         "h": 1
       },
@@ -2955,7 +3098,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 70,
+        "y": 76,
         "w": 12,
         "h": 8
       },
@@ -3016,7 +3159,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 70,
+        "y": 76,
         "w": 12,
         "h": 8
       },
@@ -3086,7 +3229,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 78,
+        "y": 84,
         "w": 14,
         "h": 8
       },
@@ -3344,7 +3487,7 @@
       },
       "gridPos": {
         "x": 14,
-        "y": 78,
+        "y": 84,
         "w": 10,
         "h": 8
       },
@@ -3405,7 +3548,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 86,
+        "y": 92,
         "w": 12,
         "h": 8
       },
@@ -3522,7 +3665,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 86,
+        "y": 92,
         "w": 12,
         "h": 8
       },
@@ -3594,7 +3737,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 94,
+        "y": 100,
         "w": 24,
         "h": 1
       },
@@ -3610,7 +3753,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 95,
+        "y": 101,
         "w": 12,
         "h": 9
       },
@@ -3691,7 +3834,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 95,
+        "y": 101,
         "w": 12,
         "h": 9
       },
@@ -3772,7 +3915,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 104,
+        "y": 110,
         "w": 12,
         "h": 8
       },
@@ -3868,7 +4011,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 104,
+        "y": 110,
         "w": 12,
         "h": 8
       },
@@ -3911,7 +4054,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 112,
+        "y": 118,
         "w": 24,
         "h": 10
       },
@@ -4042,7 +4185,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 122,
+        "y": 128,
         "w": 24,
         "h": 10
       },

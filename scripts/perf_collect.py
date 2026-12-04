@@ -10,6 +10,9 @@ available (for example an invalid service-account token):
     python scripts/perf_collect.py --window 24h --metrics-url http://localhost:18428 \\
         --logs-url http://localhost:13100 --app-version 1.9.0
 
+`--at` evaluates the window at a fixed UTC time instead of now, for example a
+window bounded by one US session (`--window 390m --at 2026-12-03T21:00:00Z`).
+
 If a query that groups by `route` returns nothing (window before the label rename),
 it is re-run with `exported_endpoint` and the fallback is recorded in the output.
 """
@@ -65,6 +68,10 @@ def main() -> int:
     parser.add_argument("--app-version", default="unknown")
     parser.add_argument("--datasource-name", default="VictoriaMetrics")
     parser.add_argument(
+        "--at",
+        help="evaluation time, RFC 3339 UTC (default: now)",
+    )
+    parser.add_argument(
         "--out",
         type=Path,
         help="output file (default doc/perf/runs/<ts>-<window>.json)",
@@ -72,7 +79,11 @@ def main() -> int:
     args = parser.parse_args()
 
     catalogue = lib.load_catalogue()
-    at = int(time.time())
+    at = (
+        int(datetime.fromisoformat(args.at.replace("Z", "+00:00")).timestamp())
+        if args.at
+        else int(time.time())
+    )
     results: dict[str, dict[str, Any]] = {}
     fallback_used = False
     for spec in catalogue["queries"]:

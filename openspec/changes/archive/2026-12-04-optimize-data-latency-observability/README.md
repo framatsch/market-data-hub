@@ -210,3 +210,75 @@ In the session the unattributed time also grew with concurrency (p50 161 ms at
 **Effect on the acceptance window**: this synthetic load (22:00–22:03 UTC) lies
 inside a `24h` window evaluated after the next session. Task 9.1 therefore uses
 a window bounded to the session (e.g. evaluated at 21:00 UTC with `6h30m`).
+
+## Acceptance review: session 2026-12-03 (tasks 9.1, 9.2)
+
+Window: US session **Thu 2026-12-03, 14:30–21:00 UTC**, evaluated at
+`2026-12-03T21:00:00Z` with `390m` (`scripts/perf_collect.py --window 390m --at
+2026-12-03T21:00:00Z`, port-forward to VictoriaMetrics and Loki). One pod
+(`1.10.0-rc.2`, running since 05:42:25Z, no restart), no deploy marker inside the
+window. Candidate: `doc/perf/runs/2026-12-03T2100Z-390m.json` (not versioned).
+Comparison: `scripts/perf_compare.py doc/perf/baselines/2026-11-30T1805Z-24h.json
+<candidate> --targets`.
+
+Traffic: 1228 data requests in 9 active minutes (three VisioTrade bursts around
+14:30, 16:10 and 19:44), peak 4.03 req/s.
+
+| Target | Goal | Baseline | 2026-12-03 | Result | Note |
+|---|---|---:|---:|---|---|
+| `prices:history` share `postgres+provider` | ≤ 15 % | 91.4 % | 35.5 % (93/262) | **FAIL** | first request of a series per day (cause 1) |
+| `prices:history` mean | ≤ 0.35 s | 1.06 s | 0.276 s | PASS | |
+| `prices:history` p95 (all sources) | ≤ 1.0 s | 2.23 s | 0.809 s | PASS | |
+| `postgres+provider` p95 | ≤ 2.0 s | 2.43 s | 2.67 s | **FAIL** | mixed population (cause 1): `prices:history` 1.29 s (n = 93), `volatility:stats` 4.35 s (n = 73, LSEG IV) |
+| `postgres+provider` p99 | ≤ 4.0 s | 4.99 s | 7.68 s | insufficient | n = 186 < 200 |
+| `postgres` p95 | ≤ 0.30 s | 0.60 s | 0.149 s | PASS | n = 187 |
+| store transactions per store answer | ≤ 2.0 | 4.4 | 3.9 | **FAIL** | counts background revalidations (cause 2) |
+| Schwab `timeout`/`rate_limited` at peak ≥ 6 req/s | 0 | 12 | 4 at 4.03 req/s | insufficient | peak below 6 req/s; the 4 are upstream HTTP 429 on option chains, 0 pacer rejections; no `stale` store result |
+| provider error ratio (A6) | ≤ 1 % | 2.45 % | 0.63 % | PASS | 2 × Schwab HTTP 500 (ROKU option chain) + 4 × 429 |
+| non-row panels with data | all | 28/34 | 36/36 | PASS | range queries over the window, all variables `.*` |
+| Loki vs `mdh_data_requests_total` | ± 5 % | 0 / 833 | 1228 / 1228 | PASS | |
+| Redis / DB / provider error ratio ≤ baseline | | 0 / 0 / 2.45 % | 0 / 0 / 0.63 % | PASS | |
+| Redis hit ratio `options:chain` | ≥ 35.7 % | 40.7 % | 36.4 % | PASS | |
+| Redis hit ratio `companies:profile` | ≥ 79.9 % | 84.9 % | 1.2 % | **FAIL** | request pattern (cause 3) |
+| Redis hit ratio `volatility:stats` | ≥ 77.8 % | 82.8 % | 13.0 % | **FAIL** | request pattern (cause 3) |
+
+Other values: DB read p95 30 ms (baseline 208 ms), write p95 66 ms (217 ms), Redis
+p95 9/13 ms, pool wait p95 18 ms, provider p95 Schwab 1.32 s (n = 740), LSEG 2.31 s
+(n = 175). No regression flag apart from the hit ratios below.
+
+Causes of the FAIL rows:
+
+1. **First request of a series per day.** 88 `prices` and 77 `iv` history store
+   reads were `tail_sync`: the previous day's closed bar (IV point) was not stored
+   yet, so the first request of the day blocks on the provider (design D3: only a
+   series covered up to the last close is served stale-while-revalidate). With few
+   repeats per series per session this keeps the `postgres+provider` share at about
+   one third. On 2026-12-02 the share was 0 % only because a diagnosis load after
+   the close had synchronised all series. Fix: after-close warm-up, change
+   `optimize-store-answer-path` (S2).
+2. **Store transactions.** The target divides all history store transactions by
+   store-served requests. A store hit takes 1 read transaction in the request (D7
+   met); each background revalidation adds 3 (read under the lock, read the newest
+   bars, write), a blocking tail sync about 4. `prices:history`: 1034 transactions
+   for 262 answers, of which about 169 × 1 + 93 × 4 ≈ 541 in requests (≈ 2.1 per
+   answer) and about 490 in about 160 background revalidations. The baseline had
+   no background work. With the warm-up the request share drops to ≈ 1 per answer;
+   the background share remains and is not request latency.
+3. **Hit ratios of `companies:profile` and `volatility:stats`.** No change of
+   `app/cache.py`, `routes_companies.py` or `routes_volatility.py` since `v1.9.0`.
+   VisioTrade loads each profile once per day (bursts around 19:45 on 12-01, 12-02
+   and 12-03), just past the 24 h TTL; `volatility:stats` has a 900 s TTL in the
+   session and the bursts are more than 15 minutes apart. The baseline burst
+   (Mon 2026-11-30, 14:00–15:00) was served from entries kept over the weekend
+   (TTL extension outside the session). The rows measure the request pattern, not
+   the change.
+
+Not decided here: promotion of the candidate (task 9.3) needs PASS or an accepted
+deviation. Options: accept rows 1–3 with the causes above (and treat the hit-ratio
+rows as pattern-dependent), or release the warm-up of `optimize-store-answer-path`
+first and evaluate another session.
+
+**Decision (2026-12-04):** the user accepted the FAIL rows with the causes above;
+the hit-ratio rows count as pattern-dependent. The candidate is promoted to
+`doc/perf/baselines/2026-12-03T2100Z-390m.json` and named in `CURRENT`. The
+first-request-of-the-day cost is addressed by `optimize-store-answer-path`.

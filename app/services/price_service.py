@@ -26,8 +26,8 @@ from app.observability.telemetry import bind_data_provider, current_telemetry
 from app.providers.base import BasePriceProvider
 from app.providers.registry import ProviderRegistry, get_registry
 from app.store import engine, repository
-from app.store.repository import SeriesKey
-from app.store.sync import Loaded, Profile, history_sync, is_transient
+from app.store.repository import Series, SeriesKey
+from app.store.sync import Loaded, Profile, history_sync, is_transient, warming
 from app.utils.errors import AppError, CapabilityNotSupportedError, DataValidationError
 from app.utils.intervals import (
     aggregate_bars,
@@ -227,6 +227,37 @@ class PriceService:
         if served.stale:
             meta.mark_stale(served.stale_reason or "PROVIDER_ERROR")
         return served.items
+
+    async def warm_series(self, series: Series, symbol: ParsedSymbol) -> str | None:
+        """After-close warm-up of one stored series; returns the store result.
+
+        Runs the request's store path (lock, plan, tail logic, pacer) for the range
+        `covered_to .. now`; None when the store is not usable.
+        """
+        key = series.key
+        interval = key.interval
+        native = self._native(key.provider, interval)
+        source_interval = (
+            None if interval in native else select_source_interval(interval, native)
+        )
+
+        async def loader(load_start: datetime, load_end: datetime) -> Loaded[PriceBar]:
+            return await self._load_bars(
+                symbol, interval, load_start, load_end, key.extended_hours, key.provider
+            )
+
+        now = datetime.now(UTC)
+        with warming():
+            served = await history_sync.serve(
+                key,
+                Profile("prices", interval, key.extended_hours),
+                series.covered_to or now,
+                now,
+                loader,
+                sec_type=symbol.sec_type,
+                source_interval=source_interval,
+            )
+        return served.result if served is not None else None
 
     async def _fallback_bars(
         self,

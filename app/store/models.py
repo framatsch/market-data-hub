@@ -77,6 +77,10 @@ class HistorySeries(Base):
     sync_failed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Last served request (not the warm-up); persisted with the series' next write.
+    requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class PriceBarRow(Base):

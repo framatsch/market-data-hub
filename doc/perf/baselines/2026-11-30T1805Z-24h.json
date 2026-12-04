@@ -15,7 +15,7 @@
   "Label exported_endpoint is stored as route.",
   "history_store_reads_by_result: result labels restored from sorted order (collector dropped them).",
   "rate limits, concurrent misses and DB pool wait had no series at baseline time (absent=true).",
-  "Raw collector output: openspec/changes/optimize-data-latency-observability/baseline/."
+  "Raw collector output: openspec/changes/archive/2026-12-04-optimize-data-latency-observability/baseline/."
  ],
  "results": {
   "active_minutes": {

@@ -63,6 +63,7 @@ class Series:
     covered_to: datetime | None
     synced_at: datetime | None
     sync_failed_at: datetime | None
+    requested_at: datetime | None = None
 
     @property
     def last_attempt(self) -> datetime | None:
@@ -93,6 +94,7 @@ def _series(row: HistorySeries) -> Series:
         covered_to=row.covered_to,
         synced_at=row.synced_at,
         sync_failed_at=row.sync_failed_at,
+        requested_at=row.requested_at,
     )
 
 
@@ -130,6 +132,25 @@ async def lock_series(session: AsyncSession, series_id: int) -> None:
     await session.execute(
         text("SELECT pg_advisory_xact_lock(:ns, :id)"), {"ns": 7204, "id": series_id}
     )
+
+
+async def warmup_series(session: AsyncSession) -> list[Series]:
+    """Series the after-close warm-up may synchronise (filtered by request time later)."""
+    rows = (
+        await session.execute(
+            select(HistorySeries)
+            .where(
+                HistorySeries.covered_to.is_not(None),
+                (HistorySeries.dataset == "iv")
+                | (
+                    (HistorySeries.dataset == "prices")
+                    & HistorySeries.interval.in_(("1d", "1w", "1mo"))
+                ),
+            )
+            .order_by(HistorySeries.id)
+        )
+    ).scalars()
+    return [_series(row) for row in rows]
 
 
 # ---------------------------------------------------------------- price bars
@@ -215,11 +236,32 @@ async def newest_bars(
     )
 
 
+# Intervals with one bar per trading date (the position is the date, not the stamp).
+DATED_INTERVALS = frozenset({"1d", "1w"})
+
+
 async def upsert_bars(
-    session: AsyncSession, series_id: int, bars: list[PriceBar]
+    session: AsyncSession,
+    series_id: int,
+    bars: list[PriceBar],
+    *,
+    one_per_date: bool = False,
 ) -> None:
+    """Insert or update bars; `one_per_date` replaces other stamps of the same dates.
+
+    Providers may stamp the bar of one trading date differently over time (Schwab:
+    New York midnight right after the close, Chicago midnight from the next day on).
+    """
     if not bars:
         return
+    if one_per_date:
+        await session.execute(
+            delete(PriceBarRow).where(
+                PriceBarRow.series_id == series_id,
+                PriceBarRow.bar_date.in_({trading_date(b.start) for b in bars}),
+                PriceBarRow.bar_start.not_in({as_utc(b.start) for b in bars}),
+            )
+        )
     statement = insert(PriceBarRow).values([_bar_values(series_id, b) for b in bars])
     await session.execute(
         statement.on_conflict_do_update(
@@ -241,11 +283,15 @@ async def upsert_bars(
 
 
 async def replace_bars(
-    session: AsyncSession, series_id: int, bars: list[PriceBar]
+    session: AsyncSession,
+    series_id: int,
+    bars: list[PriceBar],
+    *,
+    one_per_date: bool = False,
 ) -> None:
     await lock_series(session, series_id)
     await session.execute(delete(PriceBarRow).where(PriceBarRow.series_id == series_id))
-    await upsert_bars(session, series_id, bars)
+    await upsert_bars(session, series_id, bars, one_per_date=one_per_date)
 
 
 # ---------------------------------------------------------------- IV points

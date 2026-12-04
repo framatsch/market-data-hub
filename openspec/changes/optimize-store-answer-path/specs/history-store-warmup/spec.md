@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: After-close warm-up of recently used series
-When `HISTORY_STORE_WARMUP_ENABLED` is true (default), the system SHALL, once per US trading day at `HISTORY_STORE_WARMUP_AT_UTC` (default `22:15`), synchronise the tail of every history store series of dataset `prices` with interval `1d`, `1w` or `1mo` and of dataset `iv` that was requested within the last `HISTORY_STORE_WARMUP_LOOKBACK_DAYS` days (default 5). The synchronisation SHALL use the same tail logic, series lock and provider request pacer as requests, and SHALL run no more than `HISTORY_STORE_REVALIDATE_CONCURRENCY` series at the same time. Series synchronised only by the warm-up SHALL NOT count as requested.
+When `HISTORY_STORE_WARMUP_ENABLED` is true (default), the system SHALL, once per weekday at `HISTORY_STORE_WARMUP_AT_UTC` (default `22:15`), synchronise the tail of every history store series of dataset `prices` with interval `1d`, `1w` or `1mo` and of dataset `iv` that was requested within the last `HISTORY_STORE_WARMUP_LOOKBACK_DAYS` days (default 5). The synchronisation SHALL use the same tail logic, series lock and provider request pacer as requests, and SHALL run no more than `HISTORY_STORE_REVALIDATE_CONCURRENCY` series at the same time, shared with background revalidations. A series counts as requested when a request for it was served (time kept in memory and persisted in `history_series.requested_at` with the next write of the series). Series synchronised only by the warm-up SHALL NOT count as requested. US market holidays count as weekdays, as in the session model of `response-caching`.
 
 #### Scenario: First request of the next session
 - **WHEN** a daily `SPY` price series and the `SPY` IV series were requested yesterday and the warm-up ran after yesterday's close
@@ -11,9 +11,13 @@ When `HISTORY_STORE_WARMUP_ENABLED` is true (default), the system SHALL, once pe
 - **WHEN** a series was last requested 8 days ago with the default lookback
 - **THEN** the warm-up does not call the provider for it
 
-#### Scenario: No trading day
-- **WHEN** the scheduled time falls on a weekend or a US market holiday
+#### Scenario: Weekend
+- **WHEN** the scheduled time falls on a Saturday or Sunday
 - **THEN** the warm-up does not run
+
+#### Scenario: Series kept warm only by the warm-up
+- **WHEN** a series was last requested 6 days ago and was synchronised by the warm-up every day since
+- **THEN** it is no longer a candidate with the default lookback
 
 #### Scenario: Provider failure
 - **WHEN** the provider fails for one series during the warm-up

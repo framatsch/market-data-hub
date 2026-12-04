@@ -1,5 +1,8 @@
-## ADDED Requirements
+# data-performance-baseline Specification
 
+## Purpose
+Reproducible latency measurement of Market Data Hub: the core query catalogue `doc/perf/queries.yaml`, the baseline file format under `doc/perf/baselines/` with `CURRENT`, the sample validity rules and the acceptance targets of the latency optimisation.
+## Requirements
 ### Requirement: Core query catalogue
 The repository SHALL contain `doc/perf/queries.yaml`, the single source of truth for the performance core queries of the "MDH – Data Sources & Latency" dashboard. Each entry SHALL define `id`, `datasource` (`metrics` | `logs`), the query with a `{{window}}` placeholder, `kind` (`quantile`, `ratio`, `count`, `mean`), the grouping labels, for quantiles the quantile and the `id` of the count query that provides the sample count, and `min_samples`. The catalogue SHALL cover at least: p50/p95/p99 and mean by `source`; p95 and count by `route` × `source`; Redis hit ratio overall and by `route`; provider p50/p95/p99 by `provider` (status `success`); provider calls by `provider`, `operation`, `status`; provider error ratio overall and by provider; DB and Redis p50/p95/p99 and error ratio by `operation`; DB pool wait p95; history store reads by `dataset` and `result`; upstream attempts and rate-limit rejections by `provider`; peak 1-minute request rate; number of active minutes; and the Loki count of `request_completed` events. The catalogue SHALL list `deploy_markers` (UTC timestamps of label and bucket cut-overs).
 
@@ -20,7 +23,7 @@ A baseline SHALL be stored as JSON at `doc/perf/baselines/<YYYY-MM-DDTHHMMZ>-<wi
 
 #### Scenario: Initial baseline
 - **WHEN** the change is implemented
-- **THEN** `CURRENT` points to the converted 2026-11-30T18:05Z baseline and its `effective_window_start` is 2026-11-30T08:02Z
+- **THEN** `doc/perf/baselines/` contains the converted 2026-11-30T18:05Z baseline with `effective_window_start` 2026-11-30T08:02Z, and `CURRENT` points to it until the first promotion
 
 ### Requirement: Sample validity rules
 A quantile SHALL be reported as valid only when its sample count in the window is at least 20 for p50, 50 for p95 and 200 for p99; otherwise it SHALL be reported as `insufficient` and excluded from pass/fail decisions. A quantile value equal to a histogram bucket boundary or lying in the `+Inf` bucket SHALL be flagged `bucket_edge`.
@@ -49,3 +52,4 @@ After all three application releases and the updated dashboard are deployed, a c
 #### Scenario: Insufficient traffic
 - **WHEN** `postgres+provider` has fewer than 200 samples in the post-change window
 - **THEN** its p99 target is reported as `insufficient` and the window is extended before a decision
+

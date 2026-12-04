@@ -67,8 +67,13 @@ def flags(report, rule=None, cid=None):
     ]
 
 
-def test_current_points_to_the_converted_baseline(baseline):
-    assert lib.current_baseline_path() == BASELINE_FILE
+def test_current_names_an_existing_baseline():
+    current = lib.current_baseline_path()
+    assert current.parent == BASELINE_FILE.parent
+    assert current.is_file()
+
+
+def test_converted_initial_baseline_is_kept(baseline):
     assert baseline["effective_window_start"] == "2026-11-30T08:02:00Z"
     assert baseline["evaluated_at"] == "2026-11-30T18:05:44Z"
 

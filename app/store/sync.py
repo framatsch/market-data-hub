@@ -22,7 +22,9 @@ the provider loader supplied by the service.
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Generic, Literal, TypeVar
@@ -69,6 +71,19 @@ NOT_STALE_CODES = frozenset(
     }
 )
 MIN_IV_POINTS_STALE = 20
+# Set while the after-close warm-up synchronises a series (design S2 of change
+# optimize-store-answer-path): not a served request.
+_warming: ContextVar[bool] = ContextVar("mdh_history_warming", default=False)
+
+
+@contextmanager
+def warming() -> Iterator[None]:
+    """Run store calls as warm-up: record `warmup`, never mark series as requested."""
+    token = _warming.set(True)
+    try:
+        yield
+    finally:
+        _warming.reset(token)
 
 
 def is_transient(exc: BaseException) -> bool:
@@ -277,6 +292,11 @@ class _Runtime:
     # Bumped by every blocking provider step of a request: a background load that
     # ran without the lock is discarded when the series was synchronised meanwhile.
     generation: int = 0
+    # Last served request in this process; persisted with the series' next write.
+    requested_at: datetime | None = None
+
+    def request_fields(self) -> dict[str, Any]:
+        return {"requested_at": self.requested_at} if self.requested_at else {}
 
 
 class HistorySync:
@@ -299,6 +319,15 @@ class HistorySync:
             )
             self._revalidate_loop = loop
         return self._revalidate_slots
+
+    def background_slots(self) -> asyncio.Semaphore:
+        """Slots shared by background revalidations and the after-close warm-up."""
+        return self._slots()
+
+    def requested_at(self, key: SeriesKey) -> datetime | None:
+        """Last served request of the series in this process (None: none yet)."""
+        runtime = self._runtime.get(key)
+        return runtime.requested_at if runtime is not None else None
 
     def _state(self, key: SeriesKey) -> _Runtime:
         return self._runtime.setdefault(key, _Runtime())
@@ -360,6 +389,9 @@ class HistorySync:
         source_interval: str | None = None,
     ) -> Served[Any]:
         now = as_utc(now_override or datetime.now(UTC))
+        warm = _warming.get()
+        if not warm:
+            runtime.requested_at = now
         rs, re = profile.request_range(start, end)
         steps: list[Step] = []
         items: list[Any] | None = None
@@ -423,7 +455,9 @@ class HistorySync:
             stale_reason = getattr(exc, "code", "PROVIDER_ERROR")
             runtime.last_error = stale_reason
             async with engine.session_scope(operation="write") as session:
-                await repository.update_series(session, series.id, sync_failed_at=now)
+                await repository.update_series(
+                    session, series.id, sync_failed_at=now, **runtime.request_fields()
+                )
             series = replace(series, sync_failed_at=now)
             if not self._covers(profile, series, rs):
                 raise
@@ -448,9 +482,14 @@ class HistorySync:
                 items = await self._read(session, profile, series, rs, re, start, end)
         if stale_reason is None:
             items = self._with_forming(profile, items, runtime, rs, re, now)
-        if result == "revalidate":
-            self._schedule_revalidate(key, profile, loader, now, runtime)
-        record_history_store_read(profile.metric_dataset, result)
+        if warm:
+            # The forming period is not stored: a warm-up has nothing to revalidate.
+            if blocking and stale_reason is None:
+                record_history_store_read(profile.metric_dataset, "warmup")
+        else:
+            if result == "revalidate":
+                self._schedule_revalidate(key, profile, loader, now, runtime)
+            record_history_store_read(profile.metric_dataset, result)
         if (telemetry := current_telemetry()) is not None:
             outcomes: dict[str, StoreOutcome] = {
                 "store": "hit",
@@ -614,7 +653,9 @@ class HistorySync:
                 reason,
             )
             async with engine.session_scope(operation="write") as session:
-                await repository.update_series(session, series.id, sync_failed_at=now)
+                await repository.update_series(
+                    session, series.id, sync_failed_at=now, **runtime.request_fields()
+                )
         else:
             runtime.last_error = None
 
@@ -687,7 +728,11 @@ class HistorySync:
         )
         async with engine.session_scope(operation="write") as session:
             await self._write(session, profile, series, closed, replace=False)
-            fields: dict[str, Any] = {"synced_at": now, "sync_failed_at": None}
+            fields: dict[str, Any] = {
+                "synced_at": now,
+                "sync_failed_at": None,
+                **runtime.request_fields(),
+            }
             if loaded.source_instrument:
                 fields["source_instrument"] = loaded.source_instrument
             if sec_type and not series.sec_type:
@@ -746,12 +791,17 @@ class HistorySync:
         *,
         replace: bool,
     ) -> None:
-        fn: Any
         if profile.dataset == "iv":
             fn = repository.replace_points if replace else repository.upsert_points
-        else:
-            fn = repository.replace_bars if replace else repository.upsert_bars
-        await fn(session, series.id, items)
+            await fn(session, series.id, items)
+            return
+        bars = repository.replace_bars if replace else repository.upsert_bars
+        await bars(
+            session,
+            series.id,
+            items,
+            one_per_date=profile.interval in repository.DATED_INTERVALS,
+        )
 
     async def _tail(
         self,
@@ -838,6 +888,7 @@ class HistorySync:
                 "synced_at": now,
                 "sync_failed_at": None,
                 "covered_to": covered_to,
+                **runtime.request_fields(),
             }
             if loaded.source_instrument:
                 fields["source_instrument"] = loaded.source_instrument
@@ -873,6 +924,7 @@ class HistorySync:
                     else positions[-1],
                     positions[-1],
                 ),
+                **runtime.request_fields(),
             }
             if profile.intraday:
                 fields["covered_from"] = positions[0]

@@ -32,8 +32,8 @@ from app.observability.telemetry import bind_data_provider
 from app.providers.base import BaseVolatilityProvider
 from app.providers.registry import ProviderRegistry, get_registry
 from app.store import engine
-from app.store.repository import SeriesKey
-from app.store.sync import Loaded, Profile, history_sync
+from app.store.repository import Series, SeriesKey
+from app.store.sync import Loaded, Profile, history_sync, warming
 from app.utils.errors import (
     AppError,
     CapabilityNotSupportedError,
@@ -210,6 +210,37 @@ class VolatilityService:
             points=served.items,
             provider=effective,
         )
+
+    async def warm_series(self, series: Series, symbol: ParsedSymbol) -> str | None:
+        """After-close warm-up of one stored IV series; returns the store result."""
+        key = series.key
+
+        async def loader(load_start: datetime, load_end: datetime) -> Loaded[Any]:
+            history = await self._load_history(
+                symbol,
+                load_start.date(),
+                load_end.date(),
+                key.tenor_days,
+                key.instrument or None,
+                key.provider,
+            )
+            return Loaded(
+                items=history.points,
+                source_instrument=history.source_instrument,
+                sec_type=symbol.sec_type,
+            )
+
+        now = datetime.now(UTC)
+        with warming():
+            served = await history_sync.serve(
+                key,
+                Profile("iv", "1d"),
+                series.covered_to or now,
+                now,
+                loader,
+                sec_type=symbol.sec_type,
+            )
+        return served.result if served is not None else None
 
     async def get_implied_volatility_history(
         self,

@@ -48,6 +48,7 @@ from app.observability.middleware import (
 )
 from app.store.engine import setup_store, shutdown_store
 from app.store.sync import cancel_background_tasks
+from app.store.warmup import start_warmup, stop_warmup
 from app.utils.errors import AppError, ErrorDetail, ErrorResponse
 
 logger = logging.getLogger(__name__)
@@ -80,6 +81,7 @@ async def lifespan(app: FastAPI) -> Any:
     await registry.reload_from_config()
     cache_state = await setup_cache()
     store_state = await setup_store()
+    warmup = "scheduled" if start_warmup() else "off"
 
     # --- STARTUP PROTOCOL OVERVIEW ---
     mcp_status = "ENABLED ✅" if settings.MCP_ENABLED else "DISABLED ❌"
@@ -92,7 +94,7 @@ async def lifespan(app: FastAPI) -> Any:
 Environment : {settings.APP_ENV}
 MCP Status  : {mcp_status}
 Cache Status: {cache_state}
-History Store: {store_state}
+History Store: {store_state} (warm-up {warmup})
 {"MCP Path    : /mcp/sse, /mcp/messages" if settings.MCP_ENABLED else ""}
 {"-" * 60}
 Admin UI    : {base_url}/admin
@@ -108,6 +110,7 @@ Service is ready to accept requests
         yield
     finally:
         logger.info(f"Shutting down {settings.APP_NAME}")
+        await stop_warmup()
         await cancel_background_tasks()
         await shutdown_cache()
         await shutdown_store()

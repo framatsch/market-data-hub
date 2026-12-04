@@ -146,12 +146,12 @@ Ships with release A. Rolling it out to Grafana (overwriting the deployed dashbo
 - [x] 10.1 Bound background revalidations: `HISTORY_STORE_REVALIDATE_CONCURRENCY` (default 2, `.env.example`), per-process semaphore in `HistorySync`, acquired before any provider call of `_revalidate` (design D3 amendment).
 - [x] 10.2 Do not hold the series lock during the background provider call: split `_tail` into `_tail_load`/`_tail_apply`; discard the background result when `runtime.generation` changed (a blocking request step ran meanwhile).
 - [x] 10.3 Integration tests: a request during a running background load answers without waiting; two background loads with concurrency 1 never overlap; a background result is discarded after a forced tail sync. All three fail on the rc.1 code (the last one deadlocks there).
-- [ ] 10.4 Release `1.10.0-rc.2` (`skills/bump_version.py`), deploy via k3s-deploy before a US session; the session after the deploy is the window of task 9.1.
+- [x] 10.4 Release `1.10.0-rc.2` (`skills/bump_version.py`), deploy via k3s-deploy before a US session; the session after the deploy is the window of task 9.1.
 
 ## 9. Before/after acceptance — acceptance gate
 
-- [ ] 9.1 After ≥ 1 full US trading session past release C (no deploy markers inside the window; since task 10: past `1.10.0-rc.2`, window bounded to the session 14:30–21:00 UTC), run `mdh-perf-review` with `window=24h` (and `7d` once 7 clean days exist).
-- [ ] 9.2 Evaluate the acceptance targets of `specs/data-performance-baseline/spec.md` (summary):
+- [x] 9.1 After ≥ 1 full US trading session past release C (no deploy markers inside the window; since task 10: past `1.10.0-rc.2`, window bounded to the session 14:30–21:00 UTC), run `mdh-perf-review` with `window=24h` (and `7d` once 7 clean days exist).
+- [x] 9.2 Evaluate the acceptance targets of `specs/data-performance-baseline/spec.md` (summary):
 
   | Target | Baseline | Goal |
   |---|---:|---:|
@@ -165,4 +165,7 @@ Ships with release A. Rolling it out to Grafana (overwriting the deployed dashbo
   | non-row panels with data | 28/34 (F1–F6 empty, E6 429 missing) | 34/34 |
   | Loki `request_completed` / data requests | 0 / 833 | ±5 % |
 
-- [ ] 9.3 Promote the candidate baseline only after PASS (or documented, accepted `insufficient` rows) and with user confirmation. Archive the change with `/opsx-archive`.
+  Evaluated for the session 2026-12-03 (README, "Acceptance review"): FAIL for the `postgres+provider` share and p95, store transactions per answer and the hit ratios of `companies:profile`/`volatility:stats`; causes documented, decision open.
+
+- [x] 9.3 Promote the candidate baseline only after PASS (or documented, accepted `insufficient` rows) and with user confirmation. Archive the change with `/opsx-archive`.
+  Decision 2026-12-04: the FAIL rows of the 2026-12-03 session are accepted with the documented causes (README, "Acceptance review"); the warm-up follows in `optimize-store-answer-path`. Promoted `doc/perf/baselines/2026-12-03T2100Z-390m.json` (`CURRENT`). Archived with the `openspec` CLI (`/opsx-archive` is not installed in this repository).

@@ -103,6 +103,7 @@ HISTORY_STORE_RESULTS = frozenset(
         "stale",
         "fallback_provider",
         "bypass",
+        "warmup",
     }
 )
 
@@ -202,6 +203,34 @@ for _provider in PROVIDERS - {"none"}:
     UPSTREAM_REQUESTS.labels(_provider)
 for _route in DATA_ROUTES.values():
     CONCURRENT_MISSES.labels(_route)
+
+# After-close warm-up of the history store (change optimize-store-answer-path, S2).
+WARMUP_STATUSES = ("ok", "partial", "failed")
+WARMUP_SERIES_RESULTS = ("synced", "failed", "skipped")
+WARMUP_RUNS = Counter(
+    "mdh_history_store_warmup_runs_total",
+    "After-close warm-up runs by outcome.",
+    ("status",),
+    registry=REGISTRY,
+)
+WARMUP_SERIES = Counter(
+    "mdh_history_store_warmup_series_total",
+    "Series handled by the after-close warm-up, by dataset and result.",
+    ("dataset", "result"),
+    registry=REGISTRY,
+)
+WARMUP_DURATION = Histogram(
+    "mdh_history_store_warmup_duration_seconds",
+    "Duration of an after-close warm-up run.",
+    buckets=(1, 5, 15, 30, 60, 120, 300, 600, 1200, 1800),
+    registry=REGISTRY,
+)
+for _status in WARMUP_STATUSES:
+    WARMUP_RUNS.labels(_status)
+for _dataset in ("prices", "iv"):
+    HISTORY_STORE_READS.labels(_dataset, "warmup")
+    for _result in WARMUP_SERIES_RESULTS:
+        WARMUP_SERIES.labels(_dataset, _result)
 
 _inflight_misses: KeyCounter[str] = KeyCounter()
 _miss_lock = Lock()
@@ -324,3 +353,12 @@ def record_request(
 
 def metrics_response() -> bytes:
     return generate_latest(REGISTRY)
+
+
+def record_warmup_series(dataset: str, result: str) -> None:
+    WARMUP_SERIES.labels(dataset, result).inc()
+
+
+def record_warmup_run(status: str, seconds: float) -> None:
+    WARMUP_RUNS.labels(status).inc()
+    WARMUP_DURATION.observe(seconds)
