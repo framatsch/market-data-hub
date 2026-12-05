@@ -7,14 +7,14 @@ The acceptance of `optimize-data-latency-observability` (1.10.0-rc.1, 2026-12-01
 
 ## What Changes
 
-- Encode each JSON data answer once with pydantic-core and reuse the bytes for the HTTP body and the Redis entry. The JSON output stays equivalent: prices remain JSON numbers, field names, order and `meta` unchanged.
-- Add an after-close warm-up job: after the US close (configurable time, after LSEG publishes the day's IV), synchronise the tail of every daily price series and IV series that was requested within the last `HISTORY_STORE_WARMUP_LOOKBACK_DAYS` days, through the request pacer, bounded like background revalidations. The first request of the next session then finds every closed bar and is a store answer (`revalidate`).
-- New metrics for the job (series warmed, failures, duration) and a `result="warmup"` value in the history store reads.
+- Encode each JSON data answer once with pydantic-core and reuse the bytes for the HTTP body and the Redis entry. The parsed JSON stays equal: `Decimal` values remain JSON strings, timestamps keep `Z`, field names and `meta` unchanged; only whitespace is more compact.
+- Add an after-close warm-up job: after the US close (configurable New York time, after LSEG publishes the day's IV), synchronise the tail of every daily price series and IV series that was requested within the last `HISTORY_STORE_WARMUP_LOOKBACK_DAYS` days (default 10), through the request pacer, bounded like background revalidations. The first request of the next session then finds every closed bar and is a store answer (`revalidate`).
+- New metrics for the job (series warmed, incomplete, failures, duration) and a `result="warmup"` value in the history store reads.
 
 ## Capabilities
 
 ### New Capabilities
-- `response-serialization`: single encoding of JSON data answers shared by the HTTP response and the response cache, with an output contract (numbers stay numbers).
+- `response-serialization`: single encoding of JSON data answers shared by the HTTP response and the response cache, with an output contract (parsed JSON equal to the previous HTTP body of every cached route).
 - `history-store-warmup`: scheduled after-close synchronisation of recently requested daily price and IV series.
 
 ### Modified Capabilities
@@ -23,7 +23,7 @@ The acceptance of `optimize-data-latency-observability` (1.10.0-rc.1, 2026-12-01
 ## Impact
 
 - Code: `app/cache.py` (`MdhJsonCoder`, `cache` decorator), `app/response_meta.py` (`envelope`), data routes returning envelopes, `app/store/sync.py` and a new `app/store/warmup.py`, lifespan in `app/main.py`, `app/config.py`, `app/observability/metrics.py`.
-- Settings: `HISTORY_STORE_WARMUP_ENABLED`, `HISTORY_STORE_WARMUP_AT_UTC`, `HISTORY_STORE_WARMUP_LOOKBACK_DAYS`.
+- Settings: `HISTORY_STORE_WARMUP_ENABLED`, `HISTORY_STORE_WARMUP_AT_ET` (replaces `HISTORY_STORE_WARMUP_AT_UTC` of 1.10.0), `HISTORY_STORE_WARMUP_LOOKBACK_DAYS`.
 - Providers: extra Schwab and LSEG calls once per day per recently used series, after the close (free for Schwab; LSEG within the existing entitlement). No EarningsAPI calls.
 - Clients: no API change (VisioTrade, TradeSensei). Cached entries written before the release stay readable.
 - Acceptance: measured with the `mdh-perf-review` skill against the baseline promoted by `optimize-data-latency-observability`.

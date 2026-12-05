@@ -20,5 +20,6 @@ release (task 5.3, goal: unattributed time at concurrency 1 roughly halved).
 
 - The current API already returns `Decimal` as JSON strings and timestamps with `Z`
   (live check on 1.10.0-rc.2); the planned `JsonNumber` serializer was dropped (design S1).
+- Design review 2026-12-05 (grill-me): S1 contract test extended to the previous HTTP body of all 12 cached routes (no difference); warm-up result `incomplete`, lookback 10 days and `HISTORY_STORE_WARMUP_AT_ET` decided for 1.10.1; provisional after-close bar accepted (design S2). 1.10.0 went out as stable without RC; the first warm-up run is Mon 2026-12-07.
 - 211 duplicate daily bars in 86 Schwab series (New York vs Chicago midnight stamps),
   fixed by S3 before the warm-up starts writing after the close every day.
