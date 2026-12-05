@@ -483,6 +483,11 @@ class MdhJsonCoder(JsonCoder):
         return decoded
 
 
+# Route endpoints wrapped by `cache` (the response-serialization contract test
+# checks that every one of them has a contract case).
+cached_endpoints: set[Callable[..., Any]] = set()
+
+
 def cache(
     *,
     expire: int,
@@ -534,6 +539,7 @@ def cache(
                 response_meta.end(meta_token)
                 _request.reset(token)
 
+        cached_endpoints.add(adapted)
         return adapted
 
     return decorate

@@ -1,5 +1,6 @@
 """Single encoding of cached JSON answers (change optimize-store-answer-path, S1)."""
 
+import asyncio
 import base64
 import json
 import time
@@ -9,20 +10,29 @@ from decimal import Decimal
 import pytest
 from fastapi import Response
 from fastapi.encoders import jsonable_encoder
+from fastapi.routing import APIRoute, serialize_response
 from test_data_observability import CHAIN, HISTORY, http_data  # noqa: F401
 
 from app import cache
-from app.models.common import EnvelopeMeta, ResponseEnvelope
-from app.models.company import CompanyProfile
+from app.main import app
+from app.models.common import EnvelopeMeta, MarketStatus, ResponseEnvelope
+from app.models.company import CompanyProfile, CompanySummary
 from app.models.earnings import (
     EarningsEvent,
     EarningsMeta,
     EarningsSymbolStatus,
     NextEarnings,
 )
+from app.models.news import NewsArticle, NewsMetadata, NewsResponse
 from app.models.options import OptionChain, OptionQuote
 from app.models.price import PriceBar
-from app.models.volatility import VolatilityHistory, VolatilityPoint, VolatilityStats
+from app.models.volatility import (
+    ImpliedVolatilityTenor,
+    VolatilityHistory,
+    VolatilityPoint,
+    VolatilitySnapshot,
+    VolatilityStats,
+)
 
 AS_OF = datetime(2026, 12, 3, 21, 0, 0, 123456, tzinfo=UTC)
 
@@ -44,12 +54,12 @@ def envelope(data, meta=None) -> ResponseEnvelope:
 
 
 SAMPLES = {
-    "prices:history": envelope(bars(3)),
-    "prices:history stale": envelope(
+    "/prices/{symbol}/history": envelope(bars(3)),
+    "/prices/{symbol}/history stale": envelope(
         bars(1), EnvelopeMeta(data_as_of=AS_OF, stale=True, stale_reason="PROVIDER_TIMEOUT",
                               source_provider="ibkr"),
     ),
-    "options:chain": envelope(OptionChain(
+    "/options/{symbol}/chain": envelope(OptionChain(
         underlying_symbol="SPY", expiry=date(2026, 12, 4), provider="schwab",
         underlying_price=Decimal("739.18"), multiplier=Decimal(100),
         options=[OptionQuote(
@@ -59,21 +69,21 @@ SAMPLES = {
             gamma=0.0, theta=-9.107, vega=None, provider="schwab",
         )],
     )),
-    "companies:profile": envelope(CompanyProfile(
+    "/companies/{symbol}": envelope(CompanyProfile(
         symbol="AAPL", name="Apple Inc", exchange="NASDAQ", currency="USD",
         website="https://www.apple.com", employees=164000, provider="lseg",
     )),
-    "volatility:stats": envelope(VolatilityStats(
+    "/volatility/{symbol}/stats": envelope(VolatilityStats(
         symbol="SPY", sec_type="etf", source_instrument="SPYATMIV.U", tenor_days=30, provider="lseg",
         window=252, window_points=252, window_start=date(2025, 11, 25), window_end=date(2026, 12, 3),
         current=Decimal("0.1420"), min=Decimal("0.1021"), max=Decimal("0.2944"),
         iv_rank=Decimal("20.75"), iv_percentile=Decimal("61.75"),
     )),
-    "volatility:history": envelope(VolatilityHistory(
+    "/volatility/{symbol}/history": envelope(VolatilityHistory(
         symbol="SPY", sec_type="etf", source_instrument="SPYATMIV.U", tenor_days=30, provider="lseg",
         points=[VolatilityPoint(date=date(2026, 12, 2), iv=Decimal("0.1420"), iv_call=None)],
     )),
-    "earnings:next": ResponseEnvelope(
+    "/earnings/next": ResponseEnvelope(
         data=[NextEarnings(
             symbol="AAPL", status="ok", days_until=40,
             event=EarningsEvent(symbol="AAPL", report_date=date(2027, 1, 29), provider="earningsapi",
@@ -84,30 +94,72 @@ SAMPLES = {
     ),
 }
 
+EVENT = EarningsEvent(symbol="AAPL", report_date=date(2027, 1, 29), provider="earningsapi",
+                      eps_estimate=Decimal("2.35"), updated_at=AS_OF)
+EARNINGS_META = EarningsMeta(data_as_of=AS_OF, provider="earningsapi", stale=True,
+                             symbols=[EarningsSymbolStatus(symbol="AAPL")])
+SAMPLES |= {
+    "/earnings/calendar": ResponseEnvelope(data=[EVENT], meta=EARNINGS_META),
+    "/companies/{symbol}/earnings": ResponseEnvelope(data=[EVENT], meta=EARNINGS_META),
+    "/companies/search": envelope([
+        CompanySummary(symbol="AAPL", name="Apple Inc", exchange="NASDAQ", provider="lseg"),
+    ]),
+    "/companies/{symbol}/news": NewsResponse(
+        data=[NewsArticle(
+            article_id="finnhub:1", title="t", summary="s", published_at=AS_OF, source="x",
+            url="https://example.com/a", sentiment={"positive": 0.5},
+        )],
+        meta=NewsMetadata(total=1, limit=10, offset=0, has_more=False, provider="finnhub",
+                          from_date=date(2026, 12, 1), to_date=date(2026, 12, 3)),
+    ),
+    "/volatility/{symbol}": envelope(VolatilitySnapshot(
+        symbol="SPY", sec_type="etf", method="provider_atm_index", source_instrument="SPYATMIV.U",
+        as_of=date(2026, 12, 3), provider="lseg",
+        implied=[ImpliedVolatilityTenor(tenor_days=30, iv=Decimal("0.14201"))],
+    )),
+    "/market-status": envelope(MarketStatus(
+        market="closed", exchanges={"NYSE": "closed"}, server_time=AS_OF, provider="schwab",
+    )),
+}
+ROUTES = {route.path: route for route in app.routes if isinstance(route, APIRoute)}
+
 
 def old_path(value) -> bytes:
     return json.dumps(jsonable_encoder(value)).encode()
+
+
+def previous_http_body(path: str, value) -> bytes:
+    """Body of the previous release: FastAPI's `response_model` path, else jsonable_encoder."""
+    field = ROUTES[path.split(" ")[0]].response_field
+    content = asyncio.run(serialize_response(field=field, response_content=value))
+    return json.dumps(jsonable_encoder(content)).encode()
 
 
 def new_path(value) -> bytes:
     return value.__pydantic_serializer__.to_json(value, by_alias=True)
 
 
-@pytest.mark.parametrize("name", sorted(SAMPLES))
-def test_parsed_json_equals_the_previous_encoder(name):
-    value = SAMPLES[name]
-    assert json.loads(new_path(value)) == json.loads(old_path(value))
+@pytest.mark.parametrize("path", sorted(SAMPLES))
+def test_parsed_json_equals_the_previous_http_body(path):
+    value = SAMPLES[path]
+    assert json.loads(new_path(value)) == json.loads(previous_http_body(path, value))
+
+
+def test_every_cached_route_has_a_contract_case():
+    cached = {path for path, route in ROUTES.items() if route.endpoint in cache.cached_endpoints}
+    assert cached, "no cached routes found"
+    assert cached <= {path.split(" ")[0] for path in SAMPLES}, cached - set(SAMPLES)
 
 
 def test_decimals_stay_strings_and_timestamps_keep_z():
-    data = json.loads(new_path(SAMPLES["prices:history"]))
+    data = json.loads(new_path(SAMPLES["/prices/{symbol}/history"]))
     assert data["data"][0]["close"] == "603.45"
     assert data["data"][0]["start"] == "2025-03-03T06:00:00Z"
     assert data["meta"] == {"data_as_of": "2026-12-03T21:00:00.123456Z"}
 
 
 def test_coder_stores_the_raw_body_and_reads_every_format():
-    body = new_path(SAMPLES["prices:history"])
+    body = new_path(SAMPLES["/prices/{symbol}/history"])
     stored = cache.MdhJsonCoder.encode(Response(body, media_type="application/json"))
     assert stored.startswith(b"MDHR1") and stored.endswith(body)
     restored = cache.MdhJsonCoder.decode(stored)
@@ -119,7 +171,7 @@ def test_coder_stores_the_raw_body_and_reads_every_format():
         "media_type": "text/csv", "headers": {"content-type": "text/csv"},
     }).encode()
     assert cache.MdhJsonCoder.decode(legacy).body == b"a,b\n1,2\n"
-    assert cache.MdhJsonCoder.decode(old_path(SAMPLES["volatility:stats"]))["data"]["current"] == "0.1420"
+    assert cache.MdhJsonCoder.decode(old_path(SAMPLES["/volatility/{symbol}/stats"]))["data"]["current"] == "0.1420"
 
 
 @pytest.fixture
