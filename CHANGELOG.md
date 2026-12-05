@@ -7,17 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.10.1] - 2026-12-05
+## [1.11.0] - 2026-12-05
 
 ### Changed
 
 - **BREAKING (config):** `HISTORY_STORE_WARMUP_AT_UTC` is replaced by `HISTORY_STORE_WARMUP_AT_ET` (New York time, default `17:15`), so the distance to the US close no longer moves with daylight saving time (22:15 UTC in winter, 21:15 UTC in summer). The old setting is removed without alias; a deployment that set it must switch to the new name.
 - `HISTORY_STORE_WARMUP_LOOKBACK_DAYS` defaults to `10` (was `5`): five calendar days covered only about three trading days across a weekend.
 - Warm-up results: a series counts as `synced` only when its stored coverage reaches the newest closed period after the run. A provider answer without it (typically LSEG has not published the day's IV yet) counts as `incomplete` in `mdh_history_store_warmup_series_total{result="incomplete"}` (explicit zero from startup, no effect on the run status).
+- OpenSpec change `optimize-store-answer-path` archived; delta specs merged into `openspec/specs/` (`response-serialization`, `history-store-warmup`, `market-history-store`).
+
+### Fixed
+
+- History store warm-up & upsert hardening: skip redundant bar reads and resync-interval throttling during warm-up, classify stale/unavailable/partial warm-up outcomes directly from `Served` with warning logs, guard `warmup_loop` against early wake-ups, fail the run cleanly when candidate loading fails, and deduplicate same-day bars within a single `upsert_bars` batch.
 
 ### Tests
 
-- Response-serialization contract test over all cached routes against the previous HTTP body (`cache.cached_endpoints` guard).
+- Response-serialization contract test over all cached routes against the previous HTTP body (`cache.cached_endpoints` guard, including `EnvelopeMeta` extra-field preservation), plus expanded history-store warm-up unit and integration coverage.
 
 ## [1.10.0] - 2026-12-04
 
