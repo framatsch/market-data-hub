@@ -16,8 +16,10 @@
 
 """One bar per trading date and the after-close warm-up (real PostgreSQL)."""
 
+import logging
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 import pytest
 from alembic import command
@@ -34,6 +36,7 @@ from app.store.repository import Series, SeriesKey
 from app.store.sync import (
     Loaded,
     Profile,
+    Served,
     cancel_background_tasks,
     history_sync,
     warming,
@@ -86,7 +89,7 @@ def _settings(monkeypatch):
     monkeypatch.setattr(settings, "HISTORY_STORE_RESYNC_SECONDS", 300)
     monkeypatch.setattr(settings, "HISTORY_STORE_OVERLAP_BARS", 5)
     monkeypatch.setattr(settings, "HISTORY_STORE_REVALIDATE_IN_BACKGROUND", True)
-    monkeypatch.setattr(settings, "HISTORY_STORE_WARMUP_LOOKBACK_DAYS", 5)
+    monkeypatch.setattr(settings, "HISTORY_STORE_WARMUP_LOOKBACK_DAYS", 10)
 
 
 @pytest.fixture(autouse=True)
@@ -196,12 +199,11 @@ async def test_migration_removes_duplicates_and_keeps_the_latest_stamp(db):
 
 
 def warmer(provider: Provider, now: datetime):
-    async def warm(series: Series, symbol: ParsedSymbol) -> str | None:
+    async def warm(series: Series, symbol: ParsedSymbol) -> Served[Any] | None:
         with warming():
-            served = await history_sync.serve(
+            return await history_sync.serve(
                 series.key, PROFILE, series.covered_to or now, now, provider, now=now
             )
-        return served.result if served is not None else None
 
     return warm
 
@@ -235,7 +237,7 @@ async def test_warmup_skips_series_outside_the_lookback(db):
     await history_sync.serve(key("OLD"), PROFILE, START, THU_SESSION, prov, now=THU_SESSION)
     async with engine.session_scope(operation="write") as session:
         await repository.update_series(
-            session, (await stored("OLD")).id, requested_at=THU_SESSION - timedelta(days=8)
+            session, (await stored("OLD")).id, requested_at=THU_SESSION - timedelta(days=11)
         )
     history_sync._state(key("OLD")).requested_at = None  # not requested in this process
     calls = len(prov.calls)
@@ -245,22 +247,24 @@ async def test_warmup_skips_series_outside_the_lookback(db):
     assert len(prov.calls) == calls
 
 
-async def test_one_failure_makes_the_run_partial(db):
+async def test_one_failure_makes_the_run_partial(db, caplog):
     good, bad = Provider("OK1", date(2026, 11, 13)), Provider("BAD", date(2026, 11, 13))
     for symbol, prov in (("OK1", good), ("BAD", bad)):
         await history_sync.serve(key(symbol), PROFILE, START, THU_SESSION, prov, now=THU_SESSION)
     bad.fail = True
     providers = {"OK1": good, "BAD": bad}
 
-    async def warm(series: Series, symbol: ParsedSymbol) -> str | None:
+    async def warm(series: Series, symbol: ParsedSymbol) -> Served[Any] | None:
         return await warmer(providers[series.key.symbol], THU_EVENING)(series, symbol)
 
     failed = warmup_series("failed")
-    report = await run_once(THU_WARMUP, {"prices": warm})
+    with caplog.at_level(logging.WARNING, logger="app.store.warmup"):
+        report = await run_once(THU_WARMUP, {"prices": warm})
 
     assert report.status == "partial"
     assert report.results[("prices", "failed")] == 1
     assert warmup_series("failed") == failed + 1
+    assert any("BAD" in r.message and "PROVIDER_TIMEOUT" in r.message for r in caplog.records)
     assert (await stored("BAD")).covered_to < (await stored("OK1")).covered_to
 
 
@@ -280,13 +284,12 @@ def iv_provider(last: date):
 
 
 def iv_warmer(last: date):
-    async def warm(series: Series, symbol: ParsedSymbol) -> str | None:
+    async def warm(series: Series, symbol: ParsedSymbol) -> Served[Any] | None:
         with warming():
-            served = await history_sync.serve(
+            return await history_sync.serve(
                 series.key, Profile("iv", "1d"), series.covered_to or THU_EVENING,
                 THU_EVENING, iv_provider(last), now=THU_EVENING,
             )
-        return served.result if served is not None else None
 
     return warm
 
@@ -306,7 +309,7 @@ async def test_iv_series_without_the_closed_day_is_incomplete_not_synced(db):
         )
 
     class Warm:  # IV loader of the day: LSEG has not published Thursday for IVLATE
-        async def __call__(self, series: Series, symbol: ParsedSymbol) -> str | None:
+        async def __call__(self, series: Series, symbol: ParsedSymbol) -> Served[Any] | None:
             last = thursday if series.key.symbol == "IVOK" else wednesday
             return await iv_warmer(last)(series, symbol)
 

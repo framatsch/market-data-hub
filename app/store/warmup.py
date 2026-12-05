@@ -30,6 +30,7 @@ from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
+from typing import Any
 
 from app.config import settings
 from app.market_hours import ET, as_utc
@@ -37,12 +38,12 @@ from app.observability.metrics import record_warmup_run, record_warmup_series
 from app.observability.telemetry import RequestTelemetry, request_telemetry
 from app.store import engine, repository
 from app.store.repository import Series
-from app.store.sync import Profile, history_sync
+from app.store.sync import Profile, Served, history_sync
 from app.utils.symbols import ParsedSymbol, parse_symbol
 
 logger = logging.getLogger(__name__)
 SYNCED_RESULTS = frozenset({"tail_sync", "backfill", "full_load", "reload"})
-Warm = Callable[[Series, ParsedSymbol], Awaitable[str | None]]
+Warm = Callable[[Series, ParsedSymbol], Awaitable[Served[Any] | None]]
 
 
 def next_run(now: datetime, at_et: str) -> datetime:
@@ -106,22 +107,26 @@ async def run_once(
     else:
         cutoff = now - timedelta(days=settings.HISTORY_STORE_WARMUP_LOOKBACK_DAYS)
 
-        async def load() -> list[Series]:
+        async def load() -> list[Series] | None:
             async with engine.session_scope(operation="read") as session:
                 return await repository.warmup_series(session)
 
-        none: list[Series] = []
-        everything = await engine.guarded(load, none)
-        candidates = [s for s in everything if requested_within(s, cutoff)]
-        report.candidates = len(candidates)
-        await asyncio.gather(*(_warm_one(s, warmers, report, now) for s in candidates))
-        failed = sum(
-            n for (_, result), n in report.results.items() if result == "failed"
-        )
-        if failed and failed == report.candidates:
+        everything = await engine.guarded(load, None)
+        if everything is None:
             report.status = "failed"
-        elif failed:
-            report.status = "partial"
+        else:
+            candidates = [s for s in everything if requested_within(s, cutoff)]
+            report.candidates = len(candidates)
+            await asyncio.gather(
+                *(_warm_one(s, warmers, report, now) for s in candidates)
+            )
+            failed = sum(
+                n for (_, result), n in report.results.items() if result == "failed"
+            )
+            if failed and failed == report.candidates:
+                report.status = "failed"
+            elif failed:
+                report.status = "partial"
     report.seconds = clock.monotonic() - started
     record_warmup_run(report.status, report.seconds)
     summary = {
@@ -138,8 +143,10 @@ async def run_once(
     return report
 
 
-async def _reaches_newest_closed(series: Series, now: datetime) -> bool:
+def _reaches_newest_closed(series: Series | None, now: datetime) -> bool:
     """Stored coverage of the series reaches the newest closed period."""
+    if series is None or series.covered_to is None:
+        return False
     key = series.key
     try:
         need = Profile(
@@ -147,13 +154,7 @@ async def _reaches_newest_closed(series: Series, now: datetime) -> bool:
         ).newest_closed(now)
     except ValueError:  # interval without a closed-period definition
         return True
-
-    async def load() -> Series | None:
-        async with engine.session_scope(operation="read") as session:
-            return await repository.get_series(session, key)
-
-    stored = await engine.guarded(load, None)
-    return stored is not None and (stored.covered_to or datetime.min.replace(tzinfo=UTC)) >= need
+    return series.covered_to >= need
 
 
 async def _warm_one(
@@ -161,42 +162,55 @@ async def _warm_one(
 ) -> None:
     dataset = series.key.dataset
     route = "prices:history" if dataset == "prices" else "volatility:history"
+    served: Served[Any] | None = None
+    failure_reason: str | None = None
     async with history_sync.background_slots():
         request_telemetry.set(
             RequestTelemetry("history-warmup", "http", endpoint=route)
         )
         try:
-            result = await warmers[dataset](series, _symbol(series))
+            served = await warmers[dataset](series, _symbol(series))
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            logger.warning(
-                "History store warm-up of %s %s %s failed: %s",
-                dataset,
-                series.key.symbol,
-                series.key.interval,
-                getattr(exc, "code", type(exc).__name__),
-            )
-            result = "failed"
-    if result in SYNCED_RESULTS:
+            failure_reason = getattr(exc, "code", None) or type(exc).__name__
+    if served is None:
+        failure_reason = failure_reason or "store unavailable"
+        outcome = "failed"
+    elif served.result in SYNCED_RESULTS:
         outcome = (
-            "synced" if await _reaches_newest_closed(series, now) else "incomplete"
+            "synced" if _reaches_newest_closed(served.series, now) else "incomplete"
         )
-    elif result in {"failed", "stale", None}:
+    elif served.result == "stale":
+        failure_reason = served.stale_reason or "stale"
         outcome = "failed"
     else:
-        outcome = "skipped"
+        outcome = (
+            "skipped" if _reaches_newest_closed(served.series, now) else "incomplete"
+        )
+    if failure_reason is not None:
+        logger.warning(
+            "History store warm-up of %s %s %s failed: %s",
+            dataset,
+            series.key.symbol,
+            series.key.interval,
+            failure_reason,
+        )
     report.results[(dataset, outcome)] += 1
     record_warmup_series(dataset, outcome)
 
 
 async def warmup_loop() -> None:
     """Sleep until the next run time, run, repeat (cancelled at shutdown)."""
+    after: datetime | None = None
     while True:
         now = datetime.now(UTC)
-        due = next_run(now, settings.HISTORY_STORE_WARMUP_AT_ET)
+        base = max(now, after) if after is not None else now
+        due = next_run(base, settings.HISTORY_STORE_WARMUP_AT_ET)
         logger.info("History store warm-up scheduled for %s", due.isoformat())
-        await asyncio.sleep((due - now).total_seconds())
+        while (remaining := (due - datetime.now(UTC)).total_seconds()) > 0:
+            await asyncio.sleep(remaining)
+        after = due
         try:
             await run_once()
         except asyncio.CancelledError:

@@ -27,7 +27,7 @@ from app.providers.base import BasePriceProvider
 from app.providers.registry import ProviderRegistry, get_registry
 from app.store import engine, repository
 from app.store.repository import Series, SeriesKey
-from app.store.sync import Loaded, Profile, history_sync, is_transient, warming
+from app.store.sync import Loaded, Profile, Served, history_sync, is_transient, warming
 from app.utils.errors import AppError, CapabilityNotSupportedError, DataValidationError
 from app.utils.intervals import (
     aggregate_bars,
@@ -228,8 +228,10 @@ class PriceService:
             meta.mark_stale(served.stale_reason or "PROVIDER_ERROR")
         return served.items
 
-    async def warm_series(self, series: Series, symbol: ParsedSymbol) -> str | None:
-        """After-close warm-up of one stored series; returns the store result.
+    async def warm_series(
+        self, series: Series, symbol: ParsedSymbol
+    ) -> Served[Any] | None:
+        """After-close warm-up of one stored series; returns the store outcome.
 
         Runs the request's store path (lock, plan, tail logic, pacer) for the range
         `covered_to .. now`; None when the store is not usable.
@@ -257,7 +259,7 @@ class PriceService:
                 sec_type=symbol.sec_type,
                 source_interval=source_interval,
             )
-        return served.result if served is not None else None
+        return served
 
     async def _fallback_bars(
         self,

@@ -19,7 +19,6 @@ from app.models.common import EnvelopeMeta, MarketStatus, ResponseEnvelope
 from app.models.company import CompanyProfile, CompanySummary
 from app.models.earnings import (
     EarningsEvent,
-    EarningsMeta,
     EarningsSymbolStatus,
     NextEarnings,
 )
@@ -89,15 +88,21 @@ SAMPLES = {
             event=EarningsEvent(symbol="AAPL", report_date=date(2027, 1, 29), provider="earningsapi",
                                 eps_estimate=Decimal("2.35"), updated_at=AS_OF),
         )],
-        meta=EarningsMeta(data_as_of=AS_OF, provider="earningsapi",
-                          symbols=[EarningsSymbolStatus(symbol="AAPL")]),
+        meta=EnvelopeMeta(data_as_of=AS_OF, stale=False, provider="earningsapi"),
     ),
 }
 
 EVENT = EarningsEvent(symbol="AAPL", report_date=date(2027, 1, 29), provider="earningsapi",
                       eps_estimate=Decimal("2.35"), updated_at=AS_OF)
-EARNINGS_META = EarningsMeta(data_as_of=AS_OF, provider="earningsapi", stale=True,
-                             symbols=[EarningsSymbolStatus(symbol="AAPL")])
+EARNINGS_META = EnvelopeMeta(
+    data_as_of=AS_OF,
+    stale=True,
+    provider="earningsapi",
+    providers={"upcoming": "earningsapi", "history": "earningsapi"},
+    symbols=[
+        EarningsSymbolStatus(symbol="AAPL").model_dump(mode="json", exclude_none=True)
+    ],
+)
 SAMPLES |= {
     "/earnings/calendar": ResponseEnvelope(data=[EVENT], meta=EARNINGS_META),
     "/companies/{symbol}/earnings": ResponseEnvelope(data=[EVENT], meta=EARNINGS_META),
@@ -156,6 +161,18 @@ def test_decimals_stay_strings_and_timestamps_keep_z():
     assert data["data"][0]["close"] == "603.45"
     assert data["data"][0]["start"] == "2025-03-03T06:00:00Z"
     assert data["meta"] == {"data_as_of": "2026-12-03T21:00:00.123456Z"}
+
+
+def test_earnings_extra_meta_fields_are_preserved():
+    sample = SAMPLES["/earnings/calendar"]
+    meta = json.loads(new_path(sample))["meta"]
+    assert meta["provider"] == "earningsapi"
+    assert meta["providers"] == {"upcoming": "earningsapi", "history": "earningsapi"}
+    assert meta["symbols"] == [
+        {"symbol": "AAPL", "status": "ok", "history": "not_requested"}
+    ]
+    assert meta["stale"] is True
+    assert meta == json.loads(previous_http_body("/earnings/calendar", sample))["meta"]
 
 
 def test_coder_stores_the_raw_body_and_reads_every_format():

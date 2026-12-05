@@ -255,10 +255,17 @@ async def upsert_bars(
     if not bars:
         return
     if one_per_date:
+        by_date: dict[date, PriceBar] = {}
+        for bar in bars:
+            day = trading_date(bar.start)
+            existing = by_date.get(day)
+            if existing is None or as_utc(bar.start) >= as_utc(existing.start):
+                by_date[day] = bar
+        bars = list(by_date.values())
         await session.execute(
             delete(PriceBarRow).where(
                 PriceBarRow.series_id == series_id,
-                PriceBarRow.bar_date.in_({trading_date(b.start) for b in bars}),
+                PriceBarRow.bar_date.in_(set(by_date)),
                 PriceBarRow.bar_start.not_in({as_utc(b.start) for b in bars}),
             )
         )

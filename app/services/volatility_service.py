@@ -33,7 +33,7 @@ from app.providers.base import BaseVolatilityProvider
 from app.providers.registry import ProviderRegistry, get_registry
 from app.store import engine
 from app.store.repository import Series, SeriesKey
-from app.store.sync import Loaded, Profile, history_sync, warming
+from app.store.sync import Loaded, Profile, Served, history_sync, warming
 from app.utils.errors import (
     AppError,
     CapabilityNotSupportedError,
@@ -211,8 +211,10 @@ class VolatilityService:
             provider=effective,
         )
 
-    async def warm_series(self, series: Series, symbol: ParsedSymbol) -> str | None:
-        """After-close warm-up of one stored IV series; returns the store result."""
+    async def warm_series(
+        self, series: Series, symbol: ParsedSymbol
+    ) -> Served[Any] | None:
+        """After-close warm-up of one stored IV series; returns the store outcome."""
         key = series.key
 
         async def loader(load_start: datetime, load_end: datetime) -> Loaded[Any]:
@@ -240,7 +242,7 @@ class VolatilityService:
                 loader,
                 sec_type=symbol.sec_type,
             )
-        return served.result if served is not None else None
+        return served
 
     async def get_implied_volatility_history(
         self,

@@ -403,12 +403,16 @@ class HistorySync:
             series = await repository.get_series(session, key)
             if series is not None and series.source_interval == source_interval:
                 steps, planned = (
-                    self._plan(profile, start, end, series, now, force),
+                    self._plan(profile, start, end, series, now, force, warm),
                     True,
                 )
                 if self._provider_free(steps):
-                    items = await self._read(
-                        session, profile, series, rs, re, start, end
+                    items = (
+                        []
+                        if warm
+                        else await self._read(
+                            session, profile, series, rs, re, start, end
+                        )
                     )
         if series is None:
             async with engine.session_scope(operation="write") as session:
@@ -436,7 +440,7 @@ class HistorySync:
                 series = replace(series, source_interval=source_interval)
             planned, items = False, None
         if not planned:
-            steps = self._plan(profile, start, end, series, now, force)
+            steps = self._plan(profile, start, end, series, now, force, warm)
         blocking = [step for step in steps if step.kind != "revalidate"]
         result = "reload" if reloaded_for_source else label_of(steps)
         stale_reason: str | None = None
@@ -477,16 +481,19 @@ class HistorySync:
             ):
                 stale_reason = runtime.last_error
                 result = "stale"
-        if items is None or blocking:
-            async with engine.session_scope(operation="read") as session:
-                items = await self._read(session, profile, series, rs, re, start, end)
-        if stale_reason is None:
-            items = self._with_forming(profile, items, runtime, rs, re, now)
         if warm:
+            items = []
             # The forming period is not stored: a warm-up has nothing to revalidate.
-            if blocking and stale_reason is None:
+            if (blocking or reloaded_for_source) and stale_reason is None:
                 record_history_store_read(profile.metric_dataset, "warmup")
         else:
+            if items is None or blocking:
+                async with engine.session_scope(operation="read") as session:
+                    items = await self._read(
+                        session, profile, series, rs, re, start, end
+                    )
+            if stale_reason is None:
+                items = self._with_forming(profile, items, runtime, rs, re, now)
             if result == "revalidate":
                 self._schedule_revalidate(key, profile, loader, now, runtime)
             record_history_store_read(profile.metric_dataset, result)
@@ -519,6 +526,7 @@ class HistorySync:
         series: Series,
         now: datetime,
         force: bool,
+        warm: bool = False,
     ) -> list[Step]:
         coverage = Coverage(
             series.covered_from,
@@ -532,7 +540,7 @@ class HistorySync:
             end,
             coverage,
             now,
-            settings.HISTORY_STORE_RESYNC_SECONDS,
+            0 if warm else settings.HISTORY_STORE_RESYNC_SECONDS,
             force,
             settings.HISTORY_STORE_REVALIDATE_IN_BACKGROUND,
         )
