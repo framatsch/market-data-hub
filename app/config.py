@@ -186,14 +186,14 @@ class Settings(BaseSettings):
     # here instead of in a provider's request pacer, so foreground calls never wait
     # behind more than this many background calls.
     HISTORY_STORE_REVALIDATE_CONCURRENCY: int = Field(default=2, ge=1, le=20)
-    # After-close warm-up: once per weekday at this UTC time, synchronise the tail of
+    # After-close warm-up: once per weekday at this New York time, synchronise the tail of
     # daily/weekly/monthly price and IV series requested within the lookback, so the
     # first request of the next session needs no provider call.
     HISTORY_STORE_WARMUP_ENABLED: bool = True
-    HISTORY_STORE_WARMUP_AT_UTC: str = Field(
-        default="22:15", pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
+    HISTORY_STORE_WARMUP_AT_ET: str = Field(
+        default="17:15", pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
     )
-    HISTORY_STORE_WARMUP_LOOKBACK_DAYS: int = Field(default=5, ge=1, le=30)
+    HISTORY_STORE_WARMUP_LOOKBACK_DAYS: int = Field(default=10, ge=1, le=30)
     STORE_POOL_SIZE: int = Field(default=10, ge=1)
     STORE_POOL_MAX_OVERFLOW: int = Field(default=10, ge=0)
     HISTORY_STORE_OVERLAP_BARS: int = Field(default=5, ge=2, le=30)

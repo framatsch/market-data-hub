@@ -2940,7 +2940,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "After-close warm-up runs by outcome (ok, partial, failed) in the time range; one run per weekday at HISTORY_STORE_WARMUP_AT_UTC.",
+      "description": "After-close warm-up runs by outcome (ok, partial, failed) in the time range; one run per weekday at HISTORY_STORE_WARMUP_AT_ET (17:15 New York time).",
       "gridPos": {
         "x": 0,
         "y": 69,
@@ -3027,7 +3027,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Series handled by the after-close warm-up: synced (a closed bar or IV point loaded), skipped (already complete), failed (the next request blocks as without warm-up).",
+      "description": "Series handled by the after-close warm-up: synced (coverage reaches the newest closed period), incomplete (provider answered but the newest closed bar or IV point is missing, the next request would still block), skipped (already complete), failed (the next request blocks as without warm-up).",
       "gridPos": {
         "x": 8,
         "y": 69,

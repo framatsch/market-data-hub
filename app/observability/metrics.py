@@ -206,7 +206,7 @@ for _route in DATA_ROUTES.values():
 
 # After-close warm-up of the history store (change optimize-store-answer-path, S2).
 WARMUP_STATUSES = ("ok", "partial", "failed")
-WARMUP_SERIES_RESULTS = ("synced", "failed", "skipped")
+WARMUP_SERIES_RESULTS = ("synced", "incomplete", "failed", "skipped")
 WARMUP_RUNS = Counter(
     "mdh_history_store_warmup_runs_total",
     "After-close warm-up runs by outcome.",

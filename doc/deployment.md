@@ -135,8 +135,8 @@ settings stay in SQLite (`KEYS_DB_PATH`) in both cases.
 | `HISTORY_STORE_REVALIDATE_IN_BACKGROUND` | true | answer daily/weekly/monthly price and IV series from the store and load the forming period in the background (see below); `false` restores blocking top-up calls |
 | `HISTORY_STORE_REVALIDATE_CONCURRENCY` | 2 | background loads running at the same time per process; the rest wait in MDH, so a burst of store answers cannot fill a provider's request pacer ahead of foreground calls |
 | `HISTORY_STORE_WARMUP_ENABLED` | true | after-close warm-up of recently requested daily/weekly/monthly price and IV series (one run per weekday) |
-| `HISTORY_STORE_WARMUP_AT_UTC` | 22:15 | UTC time of the warm-up run (after the US close and LSEG's IV publication) |
-| `HISTORY_STORE_WARMUP_LOOKBACK_DAYS` | 5 (1–30) | a series is warmed when a request for it was served within this many days |
+| `HISTORY_STORE_WARMUP_AT_ET` | 17:15 | New York time of the warm-up run (after the US close and LSEG's IV publication; 22:15 UTC in winter, 21:15 UTC in summer) |
+| `HISTORY_STORE_WARMUP_LOOKBACK_DAYS` | 10 (1–30) | a series is warmed when a request for it was served within this many days |
 | `STORE_POOL_SIZE`, `STORE_POOL_MAX_OVERFLOW` | 10, 10 | PostgreSQL connection pool; wait time is exported as `mdh_db_pool_wait_seconds` |
 | `HISTORY_STORE_OVERLAP_BARS` | 5 (2–30) | newest stored bars re-read to detect split revisions |
 | `HISTORY_STORE_MIGRATE_ON_STARTUP` | true | apply Alembic migrations at startup (advisory lock) |

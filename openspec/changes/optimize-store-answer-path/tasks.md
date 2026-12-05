@@ -30,9 +30,9 @@
 
 ## 5. Follow-ups of the design review 2026-12-05 (patch release 1.10.1)
 
-- [ ] 5.1 Warm-up result `incomplete`: `synced` only when `covered_to >= newest_closed(now)` after the run; metric with explicit zeros, summary log line, dashboard D6/D7, `doc/perf/queries.yaml`; test with an IV loader that omits the closed day.
-- [ ] 5.2 `HISTORY_STORE_WARMUP_LOOKBACK_DAYS` default 10 (`app/config.py`, `.env.example`, `doc/deployment.md`, tests).
-- [ ] 5.3 `HISTORY_STORE_WARMUP_AT_ET` (default `17:15`, New York time) replaces `HISTORY_STORE_WARMUP_AT_UTC`; `next_run` in ET; DST test (January/July); CHANGELOG **BREAKING (config)**.
+- [x] 5.1 Warm-up result `incomplete`: `synced` only when `covered_to >= newest_closed(now)` after the run; metric with explicit zeros, summary log line, dashboard D6/D7, `doc/perf/queries.yaml`; test with an IV loader that omits the closed day.
+- [x] 5.2 `HISTORY_STORE_WARMUP_LOOKBACK_DAYS` default 10 (`app/config.py`, `.env.example`, `doc/deployment.md`, tests).
+- [x] 5.3 `HISTORY_STORE_WARMUP_AT_ET` (default `17:15`, New York time) replaces `HISTORY_STORE_WARMUP_AT_UTC`; `next_run` in ET; DST test (January/July); CHANGELOG **BREAKING (config)**.
 - [ ] 5.4 Quality gates, CHANGELOG, release `1.10.1` before Mon 2026-12-07 17:15 ET (push/tag/deploy after confirmation).
 
 ## 6. Release and acceptance

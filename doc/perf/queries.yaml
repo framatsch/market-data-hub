@@ -301,7 +301,7 @@ queries:
     group_by: [dataset, result]
     query: 'sum by (dataset, result) (increase(mdh_history_store_reads_total[{{window}}])) > 0'
 
-  # After-close warm-up (change optimize-store-answer-path); explicit zeros, no "> 0".
+  # After-close warm-up (change optimize-store-answer-path); results synced, incomplete, failed, skipped; explicit zeros, no "> 0".
   - id: history_store_warmup_runs
     datasource: metrics
     kind: count

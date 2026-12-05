@@ -25,6 +25,7 @@ from sqlalchemy import func, select, text
 
 from app.config import settings
 from app.models.price import PriceBar
+from app.models.volatility import VolatilityPoint
 from app.observability.metrics import REGISTRY
 from app.store import engine, repository
 from app.store.migrate import _config
@@ -261,3 +262,58 @@ async def test_one_failure_makes_the_run_partial(db):
     assert report.results[("prices", "failed")] == 1
     assert warmup_series("failed") == failed + 1
     assert (await stored("BAD")).covered_to < (await stored("OK1")).covered_to
+
+
+def iv_key(symbol: str) -> SeriesKey:
+    return SeriesKey("iv", symbol, "lseg", "1d", instrument=f"{symbol}ATMIV.U", tenor_days=30)
+
+
+def iv_provider(last: date):
+    async def load(start: datetime, end: datetime) -> Loaded[VolatilityPoint]:
+        days = (start.date() + timedelta(days=n) for n in range((end.date() - start.date()).days + 1))
+        return Loaded(items=[
+            VolatilityPoint(date=d, iv=Decimal("0.14"), iv_call=None)
+            for d in days if d.weekday() < 5 and d <= last
+        ])
+
+    return load
+
+
+def iv_warmer(last: date):
+    async def warm(series: Series, symbol: ParsedSymbol) -> str | None:
+        with warming():
+            served = await history_sync.serve(
+                series.key, Profile("iv", "1d"), series.covered_to or THU_EVENING,
+                THU_EVENING, iv_provider(last), now=THU_EVENING,
+            )
+        return served.result if served is not None else None
+
+    return warm
+
+
+def iv_result(result: str) -> float:
+    return REGISTRY.get_sample_value(
+        "mdh_history_store_warmup_series_total", {"dataset": "iv", "result": result}
+    ) or 0.0
+
+
+async def test_iv_series_without_the_closed_day_is_incomplete_not_synced(db):
+    wednesday, thursday = date(2026, 11, 11), date(2026, 11, 12)
+    for name in ("IVLATE", "IVOK"):
+        await history_sync.serve(
+            iv_key(name), Profile("iv", "1d"), START, THU_SESSION, iv_provider(wednesday),
+            now=THU_SESSION, sec_type="etf",
+        )
+
+    class Warm:  # IV loader of the day: LSEG has not published Thursday for IVLATE
+        async def __call__(self, series: Series, symbol: ParsedSymbol) -> str | None:
+            last = thursday if series.key.symbol == "IVOK" else wednesday
+            return await iv_warmer(last)(series, symbol)
+
+    incomplete, synced = iv_result("incomplete"), iv_result("synced")
+    report = await run_once(THU_WARMUP + timedelta(minutes=1), {"iv": Warm()})
+
+    assert report.status == "ok"  # incomplete does not change the run status
+    assert iv_result("incomplete") == incomplete + 1
+    assert iv_result("synced") == synced + 1
+    assert report.results[("iv", "incomplete")] == 1

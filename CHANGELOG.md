@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-05
+
+### Changed
+
+- **BREAKING (config):** `HISTORY_STORE_WARMUP_AT_UTC` is replaced by `HISTORY_STORE_WARMUP_AT_ET` (New York time, default `17:15`), so the distance to the US close no longer moves with daylight saving time (22:15 UTC in winter, 21:15 UTC in summer). The old setting is removed without alias; a deployment that set it must switch to the new name.
+- `HISTORY_STORE_WARMUP_LOOKBACK_DAYS` defaults to `10` (was `5`): five calendar days covered only about three trading days across a weekend.
+- Warm-up results: a series counts as `synced` only when its stored coverage reaches the newest closed period after the run. A provider answer without it (typically LSEG has not published the day's IV yet) counts as `incomplete` in `mdh_history_store_warmup_series_total{result="incomplete"}` (explicit zero from startup, no effect on the run status).
+
+### Tests
+
+- Response-serialization contract test over all cached routes against the previous HTTP body (`cache.cached_endpoints` guard).
+
 ## [1.10.0] - 2026-12-04
 
 First stable release of the 1.10 line. It consolidates `1.10.0-rc.1`, `1.10.0-rc.2` and the changes after rc.2. Rollback switches: `HISTORY_STORE_REVALIDATE_IN_BACKGROUND=false`, `HISTORY_STORE_WARMUP_ENABLED=false`, `SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS=0`.

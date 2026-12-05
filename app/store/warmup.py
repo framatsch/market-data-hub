@@ -17,7 +17,7 @@
 """After-close warm-up of recently requested history series (design S2 of change
 optimize-store-answer-path).
 
-Once per weekday at `HISTORY_STORE_WARMUP_AT_UTC` every daily/weekly/monthly price
+Once per weekday at `HISTORY_STORE_WARMUP_AT_ET` (New York time) every daily/weekly/monthly price
 series and IV series that a request used within `HISTORY_STORE_WARMUP_LOOKBACK_DAYS`
 runs the request's store path for `covered_to .. now`. The newest closed bar is then
 stored before the next session, so its first request is a store answer.
@@ -37,7 +37,7 @@ from app.observability.metrics import record_warmup_run, record_warmup_series
 from app.observability.telemetry import RequestTelemetry, request_telemetry
 from app.store import engine, repository
 from app.store.repository import Series
-from app.store.sync import history_sync
+from app.store.sync import Profile, history_sync
 from app.utils.symbols import ParsedSymbol, parse_symbol
 
 logger = logging.getLogger(__name__)
@@ -45,16 +45,16 @@ SYNCED_RESULTS = frozenset({"tail_sync", "backfill", "full_load", "reload"})
 Warm = Callable[[Series, ParsedSymbol], Awaitable[str | None]]
 
 
-def next_run(now: datetime, at_utc: str) -> datetime:
-    """Next run time after `now`: `at_utc` on a day whose New York date is a weekday."""
-    hour, minute = (int(part) for part in at_utc.split(":"))
+def next_run(now: datetime, at_et: str) -> datetime:
+    """Next run time after `now`: `at_et` New York time on a weekday (UTC instant)."""
+    hour, minute = (int(part) for part in at_et.split(":"))
     now = as_utc(now)
-    candidate = datetime.combine(now.date(), time(hour, minute), UTC)
-    if candidate <= now:
-        candidate += timedelta(days=1)
-    while candidate.astimezone(ET).weekday() >= 5:
-        candidate += timedelta(days=1)
-    return candidate
+    day = now.astimezone(ET).date()
+    while True:
+        candidate = datetime.combine(day, time(hour, minute), ET).astimezone(UTC)
+        if candidate > now and day.weekday() < 5:
+            return candidate
+        day += timedelta(days=1)
 
 
 def requested_within(series: Series, cutoff: datetime) -> bool:
@@ -114,7 +114,7 @@ async def run_once(
         everything = await engine.guarded(load, none)
         candidates = [s for s in everything if requested_within(s, cutoff)]
         report.candidates = len(candidates)
-        await asyncio.gather(*(_warm_one(s, warmers, report) for s in candidates))
+        await asyncio.gather(*(_warm_one(s, warmers, report, now) for s in candidates))
         failed = sum(
             n for (_, result), n in report.results.items() if result == "failed"
         )
@@ -138,8 +138,26 @@ async def run_once(
     return report
 
 
+async def _reaches_newest_closed(series: Series, now: datetime) -> bool:
+    """Stored coverage of the series reaches the newest closed period."""
+    key = series.key
+    try:
+        need = Profile(
+            "iv" if key.dataset == "iv" else "prices", key.interval, key.extended_hours
+        ).newest_closed(now)
+    except ValueError:  # interval without a closed-period definition
+        return True
+
+    async def load() -> Series | None:
+        async with engine.session_scope(operation="read") as session:
+            return await repository.get_series(session, key)
+
+    stored = await engine.guarded(load, None)
+    return stored is not None and (stored.covered_to or datetime.min.replace(tzinfo=UTC)) >= need
+
+
 async def _warm_one(
-    series: Series, warmers: dict[str, Warm], report: WarmupReport
+    series: Series, warmers: dict[str, Warm], report: WarmupReport, now: datetime
 ) -> None:
     dataset = series.key.dataset
     route = "prices:history" if dataset == "prices" else "volatility:history"
@@ -160,13 +178,14 @@ async def _warm_one(
                 getattr(exc, "code", type(exc).__name__),
             )
             result = "failed"
-    outcome = (
-        "synced"
-        if result in SYNCED_RESULTS
-        else "failed"
-        if result in {"failed", "stale", None}
-        else "skipped"
-    )
+    if result in SYNCED_RESULTS:
+        outcome = (
+            "synced" if await _reaches_newest_closed(series, now) else "incomplete"
+        )
+    elif result in {"failed", "stale", None}:
+        outcome = "failed"
+    else:
+        outcome = "skipped"
     report.results[(dataset, outcome)] += 1
     record_warmup_series(dataset, outcome)
 
@@ -175,7 +194,7 @@ async def warmup_loop() -> None:
     """Sleep until the next run time, run, repeat (cancelled at shutdown)."""
     while True:
         now = datetime.now(UTC)
-        due = next_run(now, settings.HISTORY_STORE_WARMUP_AT_UTC)
+        due = next_run(now, settings.HISTORY_STORE_WARMUP_AT_ET)
         logger.info("History store warm-up scheduled for %s", due.isoformat())
         await asyncio.sleep((due - now).total_seconds())
         try:
