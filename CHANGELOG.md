@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.12.0] - 2026-12-05
 
+## [1.12.0] - 2026-12-05
+
 ### Changed
 
 - OpenSpec change `add-futures-option-chains` archived; delta specs merged into `openspec/specs/` (`futures-option-chains`, `ibkr-web-provider`, `provider-symbol-mapping`, `symbol-namespaces`).
