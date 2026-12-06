@@ -224,6 +224,31 @@ async def mcp_streamable_http(request: Request) -> Response:
     return JSONResponse(response_payload)
 
 
+_JSONRPC_METHOD_NOT_FOUND = -32601
+_JSONRPC_INVALID_PARAMS = -32602
+_JSONRPC_INTERNAL_ERROR = -32603
+_JSONRPC_SERVER_ERROR = -32000
+
+_APP_ERROR_JSONRPC_CODES: dict[str, int] = {
+    "UNKNOWN_METHOD": _JSONRPC_METHOD_NOT_FOUND,
+    "UNKNOWN_TOOL": _JSONRPC_METHOD_NOT_FOUND,
+    "DATA_VALIDATION_ERROR": _JSONRPC_INVALID_PARAMS,
+    "INVALID_PROVIDER": _JSONRPC_INVALID_PARAMS,
+}
+
+
+def _app_error_to_jsonrpc(exc: AppError) -> dict[str, Any]:
+    """Convert an AppError to a JSON-RPC 2.0 error object with an integer code."""
+    data: dict[str, Any] = {"app_code": exc.code}
+    if exc.details:
+        data["details"] = exc.details
+    return {
+        "code": _APP_ERROR_JSONRPC_CODES.get(exc.code, _JSONRPC_SERVER_ERROR),
+        "message": exc.message,
+        "data": data,
+    }
+
+
 async def _handle_json_rpc(
     method: str, params: dict[str, Any], rpc_id: Any
 ) -> dict[str, Any] | None:
@@ -235,19 +260,26 @@ async def _handle_json_rpc(
         return {"jsonrpc": "2.0", "id": rpc_id, "result": result}
     except AppError as exc:
         logger.warning("MCP AppError in method=%s: %s", method, exc.message)
+        if rpc_id is None:
+            return None
         return {
             "jsonrpc": "2.0",
             "id": rpc_id,
-            "error": {"message": exc.message, "code": exc.code},
+            "error": _app_error_to_jsonrpc(exc),
         }
     except Exception as exc:
         logger.error(
             "MCP unexpected error in method=%s: %s", method, exc, exc_info=True
         )
+        if rpc_id is None:
+            return None
         return {
             "jsonrpc": "2.0",
             "id": rpc_id,
-            "error": {"message": str(exc)},
+            "error": {
+                "code": _JSONRPC_INTERNAL_ERROR,
+                "message": str(exc) or "Internal server error",
+            },
         }
 
 
@@ -265,7 +297,7 @@ async def _dispatch(method: str, params: dict[str, Any]) -> dict[str, Any] | Non
             "serverInfo": {"name": "market-data-hub", "version": APP_VERSION},
         }
 
-    if method == "notifications/initialized":
+    if isinstance(method, str) and method.startswith("notifications/"):
         return None
 
     if method == "ping":

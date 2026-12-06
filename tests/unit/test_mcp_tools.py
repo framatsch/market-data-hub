@@ -288,4 +288,5 @@ async def test_mcp_not_entitled_error_code_through_tool_call():
             {"name": "get_last_price", "arguments": {"symbol": "I:SPX"}},
             7,
         )
-    assert response["error"]["code"] == "PROVIDER_NOT_ENTITLED"
+    assert response["error"]["code"] == -32000
+    assert response["error"]["data"]["app_code"] == "PROVIDER_NOT_ENTITLED"

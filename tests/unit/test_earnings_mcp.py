@@ -134,7 +134,8 @@ async def test_stale_answer_is_not_cached(cache_redis, monkeypatch):
 ])
 async def test_validation_errors_are_json_rpc_errors(provider, arguments, code):
     error = await call("get_earnings_calendar", **arguments)
-    assert error["code"] == code
+    assert error["code"] == -32602
+    assert error["data"]["app_code"] == code
     assert provider.calendar_calls == 0
 
 

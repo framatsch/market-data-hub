@@ -41,8 +41,34 @@ async def test_mcp_tool_error_carries_not_entitled_code():
     error = ProviderNotEntitledError("polygon", symbol="I:SPX")
     with patch("app.api.mcp._dispatch", AsyncMock(side_effect=error)):
         response = await _handle_json_rpc("tools/call", {}, 1)
-    assert response["error"]["code"] == "PROVIDER_NOT_ENTITLED"
+    assert response["error"]["code"] == -32000
+    assert response["error"]["data"]["app_code"] == "PROVIDER_NOT_ENTITLED"
     assert "subscription" in response["error"]["message"]
+
+
+@pytest.mark.asyncio
+async def test_mcp_unexpected_error_carries_integer_code():
+    from app.api.mcp import _handle_json_rpc
+
+    with patch("app.api.mcp._dispatch", AsyncMock(side_effect=RuntimeError("boom"))):
+        response = await _handle_json_rpc("tools/call", {}, 1)
+    assert response["error"]["code"] == -32603
+    assert response["error"]["message"] == "boom"
+
+
+@pytest.mark.asyncio
+async def test_mcp_notification_error_returns_none():
+    from app.api.mcp import _handle_json_rpc
+
+    with patch("app.api.mcp._dispatch", AsyncMock(side_effect=RuntimeError("boom"))):
+        response = await _handle_json_rpc("notifications/cancelled", {}, None)
+    assert response is None
+
+
+@pytest.mark.asyncio
+async def test_dispatch_notifications_cancelled_ignored():
+    result = await _dispatch("notifications/cancelled", {"requestId": 1})
+    assert result is None
 
 
 @pytest.mark.asyncio

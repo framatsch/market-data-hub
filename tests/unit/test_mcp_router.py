@@ -246,7 +246,31 @@ class TestMcpMessages:
             data_line = next(line for line in sse_event.splitlines() if line.startswith("data:"))
             payload = json.loads(data_line[len("data:"):].strip())
             assert "error" in payload
-            assert payload["error"]["code"] == "UNKNOWN_TOOL"
+            assert payload["error"]["code"] == -32601
+            assert payload["error"]["data"]["app_code"] == "UNKNOWN_TOOL"
+        finally:
+            _ACTIVE_STREAMS.pop(session_id, None)
+
+    @pytest.mark.asyncio
+    async def test_notification_does_not_push_to_sse_queue(self):
+        """Notifications (no id) must not produce a JSON-RPC reply on the SSE stream."""
+        session_id = "test-session-notif"
+        queue: asyncio.Queue = asyncio.Queue()
+        _ACTIVE_STREAMS[session_id] = queue
+
+        app = _make_app()
+        try:
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    f"/mcp/messages?session_id={session_id}",
+                    json={
+                        "jsonrpc": "2.0",
+                        "method": "notifications/cancelled",
+                        "params": {"requestId": 1},
+                    },
+                )
+            assert resp.status_code == 202
+            assert queue.empty()
         finally:
             _ACTIVE_STREAMS.pop(session_id, None)
 
