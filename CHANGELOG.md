@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.12.0] - 2026-12-05
+## [1.12.1] - 2026-12-06
+
+### Fixed
+
+- MCP JSON-RPC 2.0 compliance in `app/api/mcp.py`: map `AppError` and unexpected exceptions to integer JSON-RPC error codes (`-32601`, `-32602`, `-32603`, `-32000`) with `error.data.app_code` instead of string/missing codes, ignore `notifications/*` (including `notifications/cancelled`), and never emit SSE/HTTP error replies for notifications (`id` omitted / `None`).
 
 ## [1.12.0] - 2026-12-05
 
