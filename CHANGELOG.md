@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-19
+
+### Fixed
+
+- Release 1.15.0 has no Docker image: its tag CI failed because `admin/package.json` still said 1.14.0. 1.16.0 ships the 1.15.0 content with consistent version files.
+
 ## [1.15.0] - 2026-12-19
 
 ### Added
@@ -563,6 +569,7 @@ Release candidate: roll out before a US session and run the acceptance of `opens
 - Integration with IBKR, LSEG, Schwab, and Finnhub providers.
 - Basic price, company, and options endpoints.
 
+[1.16.0]: https://github.com/framatsch/market-data-hub/compare/v1.15.0...v1.16.0
 [1.15.0]: https://github.com/framatsch/market-data-hub/compare/v1.14.0...v1.15.0
 [1.8.0]: https://github.com/framatsch/market-data-hub/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/framatsch/market-data-hub/compare/v1.7.0...v1.7.1
