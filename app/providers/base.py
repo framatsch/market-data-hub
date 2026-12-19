@@ -14,6 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
@@ -23,11 +24,12 @@ from decimal import Decimal
 from functools import wraps
 from typing import Any, Literal
 
+from app.config import settings
 from app.models.common import MarketStatus
 from app.models.company import CompanyProfile, CompanySummary
 from app.models.earnings import EarningsEvent
 from app.models.news import NewsArticle
-from app.models.options import OptionChain, OptionQuote
+from app.models.options import ExpirationInfo, ExpiryResult, OptionChain, OptionQuote
 from app.models.price import PriceBar, PriceQuote
 from app.models.volatility import (
     VolatilityHistory,
@@ -36,7 +38,14 @@ from app.models.volatility import (
     VolatilityTenorDays,
 )
 from app.observability.telemetry import PROVIDER_OPERATIONS, current_telemetry, span
-from app.utils.errors import CapabilityNotSupportedError
+from app.utils.errors import (
+    AppError,
+    CapabilityNotSupportedError,
+    DataValidationError,
+    ProviderConnectionError,
+    ProviderNotAvailableError,
+    ProviderNotEntitledError,
+)
 
 _inside_provider_call = ContextVar("mdh_inside_provider_call", default=False)
 
@@ -145,6 +154,9 @@ class BaseCompanyProvider(_ObservedProvider):
 class BaseOptionsProvider(_ObservedProvider):
     name = "none"
     option_underlying_sec_types: frozenset[str] = frozenset({"stock", "etf"})
+    # Opt in only after single-chain parsing proves every listed root survives.
+    range_fallback_complete = False
+    range_fetch_includes_listing = False
 
     def configure(self, config: Any) -> None:
         """Apply runtime configuration from the admin repository."""
@@ -160,8 +172,87 @@ class BaseOptionsProvider(_ObservedProvider):
         max_strike: Decimal | None = None,
         right: Literal["call", "put"] | None = None,
         market_data_type: int | None = None,
+        *,
+        sec_type: str = "stock",
     ) -> OptionChain:
         """Fetch option chain for a given expiry."""
+
+    async def get_option_expirations(
+        self, symbol: str, start: date, end: date, *, sec_type: str = "stock"
+    ) -> list[ExpirationInfo]:
+        """List all expiry/root identities; lack of support must fail, never return []."""
+        raise CapabilityNotSupportedError(
+            self.name, "option_expirations", sec_type=sec_type, supported=[]
+        )
+
+    async def get_option_chains(
+        self,
+        symbol: str,
+        start: date,
+        end: date,
+        min_strike: Decimal,
+        max_strike: Decimal,
+        right: Literal["call", "put"] | None = None,
+        market_data_type: int | None = None,
+        *,
+        sec_type: str = "stock",
+        expirations: list[ExpirationInfo] | None = None,
+    ) -> list[ExpiryResult]:
+        """Bounded fallback only for root-complete single-chain providers."""
+        if not self.range_fallback_complete:
+            raise CapabilityNotSupportedError(
+                self.name, "option_chains", sec_type=sec_type, supported=[]
+            )
+        listing = expirations
+        if listing is None:
+            listing = await self.get_option_expirations(
+                symbol, start, end, sec_type=sec_type
+            )
+        if len(listing) > settings.OPTION_RANGE_MAX_EXPIRATIONS:
+            raise DataValidationError(
+                "Too many option expiry/root entries",
+                {"expirations": len(listing), "limit": settings.OPTION_RANGE_MAX_EXPIRATIONS},
+            )
+        by_date: dict[date, list[ExpirationInfo]] = {}
+        for info in listing:
+            by_date.setdefault(info.expiry, []).append(info)
+        limit = asyncio.Semaphore(settings.OPTION_RANGE_CONCURRENCY)
+
+        async def fetch(expiry: date) -> list[ExpiryResult]:
+            async with limit:
+                try:
+                    chain = await self.get_option_chain(
+                        symbol, expiry, min_strike=min_strike, max_strike=max_strike,
+                        right=right, market_data_type=market_data_type, sec_type=sec_type,
+                    )
+                except (ProviderNotEntitledError, ProviderConnectionError,
+                        ProviderNotAvailableError, CapabilityNotSupportedError):
+                    raise
+                except AppError as error:
+                    return [ExpiryResult(info, error=error) for info in by_date[expiry]]
+                entries: list[ExpiryResult] = []
+                for info in by_date[expiry]:
+                    options = [
+                        option for option in chain.options
+                        if option.expiry == info.expiry and option.option_root == info.option_root
+                        and min_strike <= option.strike <= max_strike
+                        and (right is None or option.type == right)
+                    ]
+                    entries.append(ExpiryResult(info, chain=chain.model_copy(update={"options": options})))
+                return entries
+
+        batches = await asyncio.gather(*(fetch(expiry) for expiry in sorted(by_date)))
+        results = sorted(
+            (entry for batch in batches for entry in batch),
+            key=lambda result: (result.info.expiry, result.info.option_root or ""),
+        )
+        selected = sum(len(result.chain.options) for result in results if result.chain)
+        if selected > settings.OPTION_RANGE_MAX_CONTRACTS:
+            raise DataValidationError(
+                "Too many selected option contracts",
+                {"contracts": selected, "limit": settings.OPTION_RANGE_MAX_CONTRACTS},
+            )
+        return results
 
     @abstractmethod
     async def get_option_quote(

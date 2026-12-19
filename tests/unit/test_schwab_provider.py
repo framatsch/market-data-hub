@@ -14,6 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import json
 import os
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -45,6 +46,81 @@ class _Response:
 
     def json(self) -> dict:
         return self._payload
+
+
+def test_live_fixture_shape() -> None:
+    fixture = Path(__file__).parents[1] / "fixtures/schwab/option_chain_spx_2027-01-15.json"
+    data = json.loads(fixture.read_text())
+    chain = data["chain"]
+    for map_name in ("callExpDateMap", "putExpDateMap"):
+        date_map = chain[map_name]
+        assert len(date_map) == 1
+        strike_map = next(iter(date_map.values()))
+        assert len(strike_map) == 6
+        for contracts in strike_map.values():
+            assert len(contracts) == 2
+            assert {contract["optionRoot"] for contract in contracts} == {"SPX", "SPXW"}
+
+
+def test_live_fixture_preserves_all_roots(provider: SchwabProvider) -> None:
+    fixture = Path(__file__).parents[1] / "fixtures/schwab/option_chain_spx_2027-01-15.json"
+    data = json.loads(fixture.read_text())
+    options = provider._parse_option_chain("SPX", data["chain"], date(2027, 1, 15), None, None)
+    assert len(options) == 24
+    assert {option.option_root for option in options} == {"SPX", "SPXW"}
+    for side in ("call", "put"):
+        assert all(
+            {option.option_root for option in options if option.strike == strike and option.type == side}
+            == {"SPX", "SPXW"}
+            for strike in {option.strike for option in options}
+        )
+
+
+def test_multi_root_parser_deduplicates_and_skips_invalid(
+    provider: SchwabProvider, caplog: pytest.LogCaptureFixture
+) -> None:
+    fixture = Path(__file__).parents[1] / "fixtures/schwab/option_chain_multi_root.json"
+    data = json.loads(fixture.read_text())
+    options = provider._parse_option_chain("SPX", data, date(2027, 1, 15), None, None)
+    assert [(opt.type, opt.strike, opt.option_root) for opt in options] == [
+        ("call", Decimal(7215), "SPX"),
+        ("call", Decimal(7215), "SPXW"),
+        ("call", Decimal(7220), "SPX"),
+        ("call", Decimal(7225), "SPXW"),
+        ("put", Decimal(7215), "SPX"),
+        ("put", Decimal(7215), "SPXW"),
+    ]
+    assert options[0].price == Decimal(12)
+    assert options[0].open_interest is None
+    assert any(record.__dict__.get("event") == "schwab_option_duplicate" for record in caplog.records)
+    filtered = provider._parse_option_chain("SPX", data, date(2027, 1, 15), Decimal(7220), None)
+    assert all(opt.strike >= 7220 for opt in filtered)
+    data["callExpDateMap"]["2027-01-15:28"]["7215.0"].insert(0, None)
+    assert len(provider._parse_option_chain("SPX", data, date(2027, 1, 15), None, None)) == 6
+
+
+@pytest.mark.parametrize("missing", [False, True])
+async def test_multi_root_quote_fallback(provider: SchwabProvider, missing: bool) -> None:
+    option_id = "SPXW  270115C07215000"
+    fixture = Path(__file__).parents[1] / "fixtures/schwab/option_chain_multi_root.json"
+    data = json.loads(fixture.read_text())
+    if missing:
+        data["callExpDateMap"]["2027-01-15:28"]["7215.0"] = [
+            data["callExpDateMap"]["2027-01-15:28"]["7215.0"][1]
+        ]
+        data["callExpDateMap"].pop("2027-01-15:29")
+    client = Mock()
+    client.get_quotes = AsyncMock(return_value=_Response(200, {option_id: {"quote": {}}}))
+    client.get_option_chain = AsyncMock(return_value=_Response(200, data))
+    provider._get_client = AsyncMock(return_value=client)
+    if missing:
+        with pytest.raises(DataNotFoundError):
+            await provider.get_option_quote("SPX", option_id, sec_type="index")
+    else:
+        quote = await provider.get_option_quote("SPX", option_id, sec_type="index")
+        assert quote.option_root == "SPXW"
+        assert quote.symbol == option_id
+    assert client.get_option_chain.call_args.args[0] == "$SPX"
 
 
 class FakeKeyRepository:
@@ -854,6 +930,48 @@ async def test_get_option_quote_success(provider: SchwabProvider):
     assert quote.type == "call"
     assert quote.strike == Decimal("185.0")
     assert quote.implied_volatility == 0.223
+    assert quote.option_root == "AAPL"
+
+
+def test_single_root_chain_unchanged(
+    provider: SchwabProvider, option_chain_response: dict
+) -> None:
+    options = provider._parse_option_chain(
+        "AAPL", option_chain_response, date(2024, 4, 5), None, None
+    )
+    assert len(options) == 4
+    assert [option.symbol for option in options] == [
+        "AAPL  240405C00185000", "AAPL  240405C00190000",
+        "AAPL  240405P00185000", "AAPL  240405P00190000",
+    ]
+    assert [option.option_root for option in options] == ["AAPL"] * 4
+    assert [option.price for option in options] == list(map(Decimal, ["4.2", "2.2", "3.9", "5.7"]))
+    assert [option.open_interest for option in options] == [800, 600, 700, 500]
+    first = options[0]
+    assert (first.bid, first.ask, first.volume, first.implied_volatility) == (
+        Decimal("4.1"), Decimal("4.3"), 120, 0.223,
+    )
+    assert (first.delta, first.gamma, first.theta, first.vega) == (
+        0.56, 0.08, -0.05, 0.11,
+    )
+    assert first.model_dump(exclude={"option_root"}) == {
+        "symbol": "AAPL  240405C00185000",
+        "underlying_symbol": "AAPL",
+        "strike": Decimal(185),
+        "expiry": date(2024, 4, 5),
+        "type": "call",
+        "price": Decimal("4.2"),
+        "bid": Decimal("4.1"),
+        "ask": Decimal("4.3"),
+        "volume": 120,
+        "open_interest": 800,
+        "implied_volatility": 0.223,
+        "delta": 0.56,
+        "gamma": 0.08,
+        "theta": -0.05,
+        "vega": 0.11,
+        "provider": "schwab",
+    }
 
 
 @pytest.mark.asyncio
@@ -871,3 +989,31 @@ async def test_get_option_quote_invalid_occ_symbol(provider: SchwabProvider):
 
 def test_schwab_provider_is_options_provider(provider: SchwabProvider):
     assert isinstance(provider, BaseOptionsProvider)
+
+
+@pytest.mark.asyncio
+async def test_schwab_whitespace_symbol_and_non_dict_reference(provider: SchwabProvider):
+    payload = {
+        "callExpDateMap": {
+            "2027-01-15:28": {
+                "7200.0": [
+                    {"symbol": "   ", "optionRoot": "SPX", "strikePrice": 7200, "mark": 10},
+                    {"symbol": "   ", "optionRoot": "SPXW", "strikePrice": 7200, "mark": 11},
+                ]
+            }
+        },
+        "putExpDateMap": {},
+    }
+    parsed = provider._parse_option_chain("SPX", payload, date(2027, 1, 15), None, None)
+    assert [item.option_root for item in parsed] == ["SPX", "SPXW"]
+
+    client = Mock()
+    client.get_quotes = AsyncMock(return_value=_Response(200, {
+        "SPXW  270115C07215000": {
+            "quote": {"delta": 0.5, "lastPrice": 12.0, "optionRoot": "   "},
+            "reference": "not-a-dict",
+        }
+    }))
+    provider._get_client = AsyncMock(return_value=client)
+    quote = await provider.get_option_quote("SPX", "SPXW  270115C07215000", sec_type="index")
+    assert quote.option_root == "SPXW"

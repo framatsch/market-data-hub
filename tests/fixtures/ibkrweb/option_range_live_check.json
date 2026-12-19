@@ -1,0 +1,45 @@
+{
+  "source": "IBKR Web Client Portal Gateway via working-tree MDH (read-only secdef/strikes, secdef/info, marketdata snapshot; anonymized 2026-12-18 ET, no prices retained)",
+  "underlying": "SPY",
+  "pacing": {"rate_limit_per_sec": 6.0, "concurrency": 4, "rate_limited": false},
+  "expirations_30_60_dte": {
+    "request": "/options/SPY/expirations?dte_min=30&dte_max=60&provider=ibkrweb",
+    "months_swept": ["JAN27", "FEB27"],
+    "upstream_requests": 660,
+    "elapsed_s": 157.3,
+    "result": [
+      {"expiry": "2027-01-22", "dte": 35, "option_root": "SPY", "expiration_type": "unknown"},
+      {"expiry": "2027-01-29", "dte": 42, "option_root": "SPY", "expiration_type": "unknown"}
+    ],
+    "schwab_expected_same_window": ["2027-01-22", "2027-01-29"]
+  },
+  "chains_30_60_dte_puts_550_600": {
+    "request": "/options/SPY/chains?dte_min=30&dte_max=60&min_strike=550&max_strike=600&right=put&provider=ibkrweb",
+    "first_call": {"status": 200, "elapsed_s": 2.01, "bytes": 7557, "upstream_requests": 5},
+    "repeat_call": {"status": 200, "elapsed_s": 0.078, "bytes": 7557, "upstream_requests": 1},
+    "partial": false,
+    "entries": [
+      {"expiry": "2027-01-22", "option_root": "SPY", "status": "ok", "contracts": 11, "open_interest_null": 0},
+      {"expiry": "2027-01-29", "option_root": "SPY", "status": "ok", "contracts": 11, "open_interest_null": 0}
+    ]
+  },
+  "dec_feb_listing": {
+    "request": "/options/SPY/expirations?from=2026-12-18&to=2027-02-28&provider=ibkrweb",
+    "note": "JAN27/FEB27 reused from month cache; DEC26 swept additionally",
+    "upstream_requests": 388,
+    "elapsed_s": 92.8,
+    "entries": [
+      "2026-12-18/SPY", "2026-12-21/SPY", "2026-12-22/SPY", "2026-12-23/SPY",
+      "2026-12-24/B1SPY", "2026-12-24/SPY", "2026-12-28/SPY", "2026-12-29/SPY",
+      "2026-12-30/SPY", "2026-12-31/SPY", "2027-01-08/SPY", "2027-01-15/SPY",
+      "2027-01-22/SPY", "2027-01-29/SPY", "2027-02-19/2SPY", "2027-02-19/SPY",
+      "2027-02-26/2SPY", "2027-02-26/SPY"
+    ],
+    "schwab_same_dates_through_2027-02-16": [
+      "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24",
+      "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-08",
+      "2027-01-15", "2027-01-22", "2027-01-29"
+    ]
+  },
+  "conclusion": "Every Schwab-listed SPY date through 2027-02-16 is present in the full-strike IBKR sweep and no extra standard-root date appears. IBKR additionally lists non-standard trading classes (B1SPY, 2SPY) as separate roots, which the root-preserving model keeps distinct."
+}

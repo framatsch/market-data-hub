@@ -1,0 +1,25 @@
+{
+  "source": "IBKR Web Client Portal Gateway, read-only secdef/search, secdef/strikes and secdef/info (anonymized 2026-12-18)",
+  "underlying": "SPY",
+  "months": {
+    "JAN27": {
+      "listed_call_strikes": 383,
+      "listed_put_strikes": 383,
+      "sampled_strikes": [
+        {"strike": 50, "rows": 2, "expiries": ["2027-01-15"], "roots": ["SPY"]},
+        {"strike": 550, "rows": 8, "expiries": ["2027-01-08", "2027-01-15", "2027-01-22", "2027-01-29"], "roots": ["SPY"]},
+        {"strike": 600, "rows": 8, "expiries": ["2027-01-08", "2027-01-15", "2027-01-22", "2027-01-29"], "roots": ["SPY"]},
+        {"strike": 625, "rows": 8, "expiries": ["2027-01-08", "2027-01-15", "2027-01-22", "2027-01-29"], "roots": ["SPY"]}
+      ]
+    },
+    "DEC26": {
+      "listed_call_strikes": 386,
+      "listed_put_strikes": 386,
+      "sampled_strikes": [
+        {"strike": 150, "rows": 2, "expiries": ["2026-12-18"], "roots": ["SPY"]},
+        {"strike": 600, "rows": 20, "expiries": ["2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"], "roots": ["SPY"]}
+      ]
+    }
+  },
+  "conclusion": "A single sampled strike omits listed weekly and daily maturities. A complete month discovery must visit the union of every listed call and put strike and reconcile all maturity/root/right rows, failing if any lookup is unresolved."
+}

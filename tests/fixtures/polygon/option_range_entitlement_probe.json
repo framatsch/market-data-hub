@@ -1,0 +1,9 @@
+{
+  "source": "Existing MDH 1.12.1 deployment, read-only GET /options/SPY/chain via configured Polygon provider (2026-12-18)",
+  "window": {"expiry": "2027-01-15", "min_strike": 550, "max_strike": 600},
+  "http_status": 403,
+  "error_code": "PROVIDER_NOT_ENTITLED",
+  "live_reference_pagination": "pending entitled key",
+  "live_range_snapshot_filters": "pending entitled key",
+  "credentials_in_fixture": false
+}

@@ -4208,6 +4208,28 @@
         "sortOrder": "Descending",
         "dedupStrategy": "none"
       }
+    },
+    {
+      "id": 45,
+      "type": "timeseries",
+      "title": "F7 Option range entries and expiry failures",
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "description": "Listed expiry/root entries per range request and failed expiry/root fetches by provider and error code. No symbol or date labels.",
+      "gridPos": {"x": 0, "y": 138, "w": 24, "h": 8},
+      "targets": [
+        {
+          "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+          "refId": "A",
+          "expr": "sum by (provider) (rate(mdh_option_range_expirations_sum{provider=~\"$provider\"}[$__rate_interval])) / clamp_min(sum by (provider) (rate(mdh_option_range_expirations_count{provider=~\"$provider\"}[$__rate_interval])), 0.000001)",
+          "legendFormat": "{{provider}} avg entries"
+        },
+        {
+          "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+          "refId": "B",
+          "expr": "sum by (provider, code) (increase(mdh_option_range_expiry_failures_total{provider=~\"$provider\"}[$__rate_interval]))",
+          "legendFormat": "{{provider}} {{code}} failures"
+        }
+      ]
     }
   ]
 }

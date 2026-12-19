@@ -28,6 +28,7 @@ from app.services.options_service import OptionsService
 from app.services.price_service import PriceService
 from app.services.volatility_service import VolatilityService
 from app.utils.errors import (
+    AppError,
     CapabilityNotSupportedError,
     DataNotFoundError,
     DataValidationError,
@@ -36,11 +37,19 @@ from app.utils.errors import (
 
 DATA = json.loads((Path(__file__).parents[1] / "fixtures/ibkrweb/gateway_responses.json").read_text())
 FOPS = json.loads((Path(__file__).parents[1] / "fixtures/ibkrweb/futures_option_secdef.json").read_text())
+RANGE_COUNTEREXAMPLE = json.loads((Path(__file__).parents[1] / "fixtures/ibkrweb/option_maturity_strike_counterexample.json").read_text())
 SEARCH = "iserver/secdef/search"
 SNAPSHOT = "iserver/marketdata/snapshot"
 HISTORY = "iserver/marketdata/history"
 OPTION_INFO = "iserver/secdef/info"
 SCHEDULE = "contract/trading-schedule"
+
+
+def test_live_strike_counterexample_proves_single_strike_is_incomplete():
+    for month in ("JAN27", "DEC26"):
+        rows = RANGE_COUNTEREXAMPLE["months"][month]["sampled_strikes"]
+        assert set(rows[0]["expiries"]) < set(rows[-1]["expiries"])
+    assert "2026-12-21" in RANGE_COUNTEREXAMPLE["months"]["DEC26"]["sampled_strikes"][-1]["expiries"]
 
 
 @pytest.fixture
@@ -546,8 +555,227 @@ async def test_option_chain_skips_rejected_strikes_and_caches_misses(make_provid
     for _ in range(2):
         chain = await provider.get_option_chain("AAPL", expiry, Decimal(345), Decimal(350), right="call")
         assert [option.strike for option in chain.options] == [Decimal(350)]
+        assert [option.option_root for option in chain.options] == ["AAPL"]
     # The second, warm chain sends no secdef/info at all: hits and misses are both cached.
     assert [path for path, _ in calls].count(OPTION_INFO) == 3
+
+
+def _range_month_gateway(path, params):
+    if path == SEARCH:
+        return DATA["search_AAPL"]
+    if path == "iserver/secdef/strikes":
+        return {"call": [50, 350], "put": [350]}
+    if path == OPTION_INFO:
+        strike = int(float(params["strike"]))
+        if strike == 50:
+            return [{"conid": 501, "secType": "OPT", "maturityDate": "20261218",
+                     "strike": 50, "right": "C", "tradingClass": "AAPL"}]
+        return [
+            {"conid": 601, "secType": "OPT", "maturityDate": "20261218",
+             "strike": 350, "right": "C", "tradingClass": "AAPL"},
+            {"conid": 602, "secType": "OPT", "maturityDate": "20261221",
+             "strike": 350, "right": "C", "tradingClass": "AAPL"},
+            {"conid": 603, "secType": "OPT", "maturityDate": "20261221",
+             "strike": 350, "right": "P", "tradingClass": "AAPL"},
+            {"conid": 604, "secType": "OPT", "maturityDate": "20261221",
+             "strike": 350, "right": "C", "tradingClass": "AAPL1"},
+        ]
+    if path == SNAPSHOT:
+        return [{"conid": int(conid), "6509": "D", "31": "10.00"}
+                for conid in params["conids"].split(",")]
+    raise AssertionError(path)
+
+
+async def test_range_month_sweeps_all_strikes_and_keeps_daily_roots(make_provider):
+    provider, calls = make_provider(_range_month_gateway)
+    start, end = date(2026, 12, 18), date(2026, 12, 21)
+    listing = await provider.get_option_expirations("AAPL", start, end)
+    assert [(entry.expiry, entry.option_root, entry.expiration_type) for entry in listing] == [
+        (start, "AAPL", "unknown"), (end, "AAPL", "unknown"),
+        (end, "AAPL1", "unknown"),
+    ]
+    assert [params["strike"] for path, params in calls if path == OPTION_INFO] == ["50", "350"]
+    calls.clear()
+    results = await provider.get_option_chains(
+        "AAPL", start, end, Decimal(350), Decimal(350), expirations=listing,
+    )
+    assert [(result.info.expiry, result.info.option_root, len(result.chain.options))
+            for result in results] == [(start, "AAPL", 1), (end, "AAPL", 2), (end, "AAPL1", 1)]
+    assert all(option.option_root == result.info.option_root
+               for result in results for option in result.chain.options)
+    assert all(option.open_interest is None for result in results for option in result.chain.options)
+    assert [path for path, _ in calls] == [SNAPSHOT]  # complete month cache reuses info rows
+
+
+async def test_range_month_lookup_failure_never_caches_partial_listing(make_provider):
+    broken = True
+
+    def handle(path, params):
+        if path == OPTION_INFO and params["strike"] == "350" and broken:
+            return httpx.Response(503, json={"error": "temporarily unavailable"})
+        return _range_month_gateway(path, params)
+
+    provider, calls = make_provider(handle)
+    with pytest.raises(AppError):
+        await provider.get_option_expirations("AAPL", date(2026, 12, 18), date(2026, 12, 21))
+    assert not any("optmaturities" in key for key in provider.contracts._cache._local)
+    broken = False
+    entries = await provider.get_option_expirations("AAPL", date(2026, 12, 18), date(2026, 12, 21))
+    assert len(entries) == 3
+    assert [path for path, _ in calls].count(OPTION_INFO) == 4  # retried both strikes
+
+
+async def test_range_selected_contract_budget_precedes_snapshots(make_provider, monkeypatch):
+    provider, calls = make_provider(_range_month_gateway)
+    listing = await provider.get_option_expirations(
+        "AAPL", date(2026, 12, 18), date(2026, 12, 21)
+    )
+    calls.clear()
+    monkeypatch.setattr(settings, "OPTION_RANGE_MAX_CONTRACTS", 2)
+    with pytest.raises(DataValidationError) as error:
+        await provider.get_option_chains(
+            "AAPL", date(2026, 12, 18), date(2026, 12, 21),
+            Decimal(350), Decimal(350), expirations=listing,
+        )
+    assert error.value.details == {"contracts": 4, "limit": 2}
+    assert not any(path == SNAPSHOT for path, _ in calls)
+
+
+async def test_range_missing_snapshot_is_expiry_failure_not_empty(make_provider):
+    def handle(path, params):
+        if path == SNAPSHOT:
+            return [{"conid": int(conid), "6509": "D", "31": "10.00"}
+                    for conid in params["conids"].split(",") if conid != "602"]
+        return _range_month_gateway(path, params)
+
+    provider, _ = make_provider(handle)
+    listing = await provider.get_option_expirations(
+        "AAPL", date(2026, 12, 18), date(2026, 12, 21)
+    )
+    results = await provider.get_option_chains(
+        "AAPL", date(2026, 12, 18), date(2026, 12, 21),
+        Decimal(350), Decimal(350), expirations=listing,
+    )
+    assert [(result.info.option_root, result.error is not None) for result in results] == [
+        ("AAPL", False), ("AAPL", True), ("AAPL1", False),
+    ]
+    assert results[1].error.code == "PROVIDER_TIMEOUT"
+
+
+async def test_range_underlying_option_entitlement_is_request_error(make_provider):
+    def handle(path, params):
+        if path == SNAPSHOT:
+            return [{"conid": int(conid), "6509": "O"}
+                    for conid in params["conids"].split(",")]
+        return _range_month_gateway(path, params)
+
+    provider, _ = make_provider(handle)
+    listing = await provider.get_option_expirations(
+        "AAPL", date(2026, 12, 18), date(2026, 12, 21)
+    )
+    with pytest.raises(ProviderNotEntitledError):
+        await provider.get_option_chains(
+            "AAPL", date(2026, 12, 18), date(2026, 12, 21),
+            Decimal(350), Decimal(350), expirations=listing,
+        )
+
+
+async def test_range_listing_search_denial_does_not_return_empty(make_provider):
+    def handle(path, params):
+        if path == SEARCH:
+            return httpx.Response(403, json={"error": "Forbidden"})
+        return _range_month_gateway(path, params)
+
+    provider, _ = make_provider(handle)
+    with pytest.raises(AppError):
+        await provider.get_option_expirations(
+            "AAPL", date(2026, 12, 18), date(2026, 12, 21)
+        )
+
+
+async def test_range_info_timeout_does_not_cache_month(make_provider):
+    def handle(path, params):
+        if path == OPTION_INFO and params["strike"] == "350":
+            raise httpx.ReadTimeout("lookup timed out")
+        return _range_month_gateway(path, params)
+
+    provider, _ = make_provider(handle)
+    with pytest.raises(AppError):
+        await provider.get_option_expirations(
+            "AAPL", date(2026, 12, 18), date(2026, 12, 21)
+        )
+    assert not any("optmaturities" in key for key in provider.contracts._cache._local)
+
+
+async def test_range_empty_strike_info_fails_without_caching(make_provider):
+    def handle(path, params):
+        if path == OPTION_INFO and params["strike"] == "50":
+            return []
+        return _range_month_gateway(path, params)
+
+    provider, _ = make_provider(handle)
+    with pytest.raises(AppError, match="no option contracts"):
+        await provider.get_option_expirations(
+            "AAPL", date(2026, 12, 18), date(2026, 12, 21)
+        )
+    assert not any("optmaturities" in key for key in provider.contracts._cache._local)
+
+
+async def test_range_waits_for_all_contracts_validates_mdt_and_sec_type(make_provider, monkeypatch):
+    polls = 0
+
+    def handle(path, params):
+        nonlocal polls
+        if path == SNAPSHOT:
+            polls += 1
+            if polls == 1:
+                # 2 of 4 priced on poll 1: fraction=0.5 would exit early and fail closed.
+                return [{"conid": int(c), "6509": "D", "31": "10.00"}
+                        for c in params["conids"].split(",")[:2]]
+            return [{"conid": int(c), "6509": "D", "31": "10.00"}
+                    for c in params["conids"].split(",")]
+        return _range_month_gateway(path, params)
+
+    async def no_sleep(_seconds):
+        return None
+
+    monkeypatch.setattr("app.providers.ibkr_web_marketdata.asyncio.sleep", no_sleep)
+    provider, _ = make_provider(handle)
+    start, end = date(2026, 12, 18), date(2026, 12, 21)
+    listing = await provider.get_option_expirations("AAPL", start, end)
+    results = await provider.get_option_chains(
+        "AAPL", start, end, Decimal(350), Decimal(350), expirations=listing
+    )
+    assert polls >= 2
+    assert all(result.error is None for result in results)
+    with pytest.raises(DataValidationError):
+        await provider.get_option_chains(
+            "AAPL", start, end, Decimal(350), Decimal(350),
+            market_data_type=5, expirations=listing,
+        )
+    provider.session.config = provider.session.config.model_copy(
+        update={"market_data_type": 1}
+    )
+    with pytest.raises(ProviderNotEntitledError):
+        await provider.get_option_chains(
+            "AAPL", start, end, Decimal(350), Decimal(350), expirations=listing,
+        )
+    from app.utils.errors import CapabilityNotSupportedError
+
+    with pytest.raises(CapabilityNotSupportedError):
+        await provider.get_option_chains(
+            "ES", start, end, Decimal(5000), Decimal(6000),
+            sec_type="future", expirations=listing,
+        )
+
+
+async def test_option_root_normalizes_dotted_stock_symbols(make_provider):
+    provider, _ = make_provider(_range_month_gateway)
+    await provider.contracts._cache.put(
+        provider.contracts._option_root_key("BRK B", date(2026, 12, 18), Decimal(400), "C"),
+        ibkr_web_contracts._ROOT, "BRKB", 60,
+    )
+    assert await provider.contracts.option_root("BRK.B", date(2026, 12, 18), Decimal(400), "C") == "BRKB"
 
 
 async def test_unknown_expiry_in_listed_month_is_cached(make_provider, monkeypatch):
@@ -661,7 +889,7 @@ async def test_futures_option_chain_live_fixtures(
 ):
     monkeypatch.setattr(ibkr_web_contracts, "_ttl", lambda _day: 3600)
     provider, calls = make_provider(futures_option_gateway)
-    params = dict(sec_type="future", trading_class=requested)
+    params = {"sec_type": "future", "trading_class": requested}
     first = await provider.get_option_chain(root, expiry, Decimal(strike), Decimal(strike), **params)
     assert first.underlying_symbol == f"F:{root}"
     assert (first.trading_class, first.underlying_contract, first.multiplier) == (selected, future, multiplier)
@@ -669,6 +897,7 @@ async def test_futures_option_chain_live_fixtures(
     assert first.exchange == ("CME" if root == "ES" else "NYMEX")
     assert [o.type for o in first.options] == ["call", "put"]
     assert all(o.symbol.startswith(selected) and o.underlying_symbol == f"F:{root}" for o in first.options)
+    assert all(o.option_root == selected for o in first.options)
     assert first.options[0].implied_volatility == .257
     assert first.options[0].delta == -.35 and first.options[0].open_interest == 180
     batch = [params for path, params in calls if path == SNAPSHOT]

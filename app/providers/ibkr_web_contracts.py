@@ -11,6 +11,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel, PositiveInt, TypeAdapter, ValidationError
 
+from app.config import settings
 from app.providers.futures_options import (
     FuturesOptionTerms,
     futures_option_exchange,
@@ -24,7 +25,13 @@ from app.providers.ibkr_common import (
     select_front_month,
 )
 from app.providers.ibkr_web_session import PROVIDER, IbkrWebSession
-from app.utils.errors import DataNotFoundError, DataValidationError, ProviderError
+from app.utils.errors import (
+    AppError,
+    DataNotFoundError,
+    DataValidationError,
+    ProviderError,
+)
+from app.utils.option_symbols import option_root
 
 _DAY = 86400
 _WEB_INDEX_EXCHANGES = {**INDEX_EXCHANGES, "INDU": "CME"}
@@ -133,14 +140,27 @@ class WebFopIdentity(BaseModel, frozen=True):
     underlying_conid: PositiveInt | None
 
 
+class WebOptionListing(BaseModel, frozen=True):
+    """One strike-scoped option contract from a complete month sweep."""
+
+    conid: PositiveInt
+    expiry: date
+    trading_class: str
+    strike: Decimal
+    right: str
+    local_symbol: str | None = None
+
+
 _CONTRACT = TypeAdapter(WebContract)
 _CONID = TypeAdapter(PositiveInt)
+_ROOT = TypeAdapter(str)
 _INFO = TypeAdapter(dict[str, Any])
 _STRIKE = TypeAdapter(Decimal)
 _STRIKES = TypeAdapter(dict[str, list[Decimal]])
 _MISSING = TypeAdapter(bool)
 _FOP_IDENTITY = TypeAdapter(WebFopIdentity)
 _FOP_LISTINGS = TypeAdapter(list[WebFopListing])
+_OPT_LISTINGS = TypeAdapter(list[WebOptionListing])
 _FOP_LISTING_TTL = 3600
 # Strikes without a contract for an expiry (e.g. outside the weekly strike range) are looked up again only after this.
 _MISSING_TTL = 6 * 3600
@@ -417,23 +437,7 @@ class IbkrWebContracts:
             underlying, months = await self._option_underlying(root)
             if _month(expiry) not in months:
                 return {}
-            params = {
-                "conid": underlying.conid,
-                "sectype": "OPT",
-                "month": _month(expiry),
-                "exchange": "SMART",
-            }
-            strike_key = f"mdh:ibkrweb:strikes:{underlying.conid}:{_month(expiry)}"
-            rows = await self._cache.get(strike_key, _STRIKES)
-            if rows is None:
-                raw = await self._session.request(
-                    "iserver/secdef/strikes", params=params
-                )
-                try:
-                    rows = _STRIKES.validate_python(raw)
-                except ValidationError as exc:
-                    raise ProviderError("Invalid IBKR Web API strikes payload") from exc
-                await self._cache.put(strike_key, _STRIKES, rows, 300)
+            rows = await self._option_strikes(underlying, _month(expiry))
             keys: list[_OptionKey] = []
             for right in rights:
                 values = rows.get("call" if right == "C" else "put")
@@ -445,6 +449,115 @@ class IbkrWebContracts:
                     ):
                         keys.append((strike, right))
             return await self._option_ids(underlying, expiry, sorted(set(keys)))
+
+    async def option_months(self, root: str) -> frozenset[str]:
+        """Months advertised by the underlying's option section."""
+        await self._session.ensure_ready()
+        async with self._search_lock:
+            _, months = await self._option_underlying(root)
+            return months
+
+    async def _option_strikes(
+        self, underlying: WebContract, month: str
+    ) -> dict[str, list[Decimal]]:
+        key = f"mdh:ibkrweb:strikes:{underlying.conid}:{month}"
+        rows = await self._cache.get(key, _STRIKES)
+        if rows is not None:
+            return rows
+        raw = await self._session.request(
+            "iserver/secdef/strikes",
+            params={"conid": underlying.conid, "sectype": "OPT",
+                    "month": month, "exchange": "SMART"},
+        )
+        try:
+            rows = _STRIKES.validate_python(raw)
+        except ValidationError as exc:
+            raise ProviderError("Invalid IBKR Web API strikes payload") from exc
+        if "call" not in rows or "put" not in rows:
+            raise ProviderError("Incomplete IBKR Web API option strikes payload")
+        await self._cache.put(key, _STRIKES, rows, 300)
+        return rows
+
+    async def option_month_listings(
+        self, root: str, month: str
+    ) -> list[WebOptionListing]:
+        """Exhaust every listed strike; a failed lookup never becomes an empty month."""
+        await self._session.ensure_ready()
+        # Hold the search lock for the entire sweep so concurrent name searches
+        # cannot invalidate the gateway's stateful secdef context mid-listing.
+        async with self._search_lock:
+            underlying, months = await self._option_underlying(root)
+            if month not in months:
+                return []
+            key = f"mdh:ibkrweb:optmaturities:{underlying.conid}:{month}"
+            cached = await self._cache.get(key, _OPT_LISTINGS)
+            if cached is not None:
+                return cached
+            rows = await self._option_strikes(underlying, month)
+            strikes = sorted(set(rows["call"]) | set(rows["put"]))
+            if not strikes:
+                # A listed month with no strikes cannot prove absence of maturities.
+                raise ProviderError("IBKR Web API listed an option month without strikes")
+            limit = asyncio.Semaphore(settings.OPTION_RANGE_CONCURRENCY)
+
+            async def lookup(strike: Decimal) -> list[dict[str, Any]]:
+                async with limit:
+                    raw = await self._session.request(
+                        "iserver/secdef/info",
+                        params={"conid": underlying.conid, "sectype": "OPT",
+                                "month": month, "strike": f"{strike:f}", "exchange": "SMART"},
+                        expected=list,
+                    )
+                    return _objects(raw, "iserver/secdef/info")
+
+            # TaskGroup cancels all remaining lookups if any one cannot be validated.
+            try:
+                async with asyncio.TaskGroup() as group:
+                    pending = {strike: group.create_task(lookup(strike)) for strike in strikes}
+            except ExceptionGroup as exc:
+                first = exc.exceptions[0]
+                if isinstance(first, AppError):
+                    raise first from exc
+                raise ProviderError("IBKR Web API month strike sweep failed") from exc
+            listings: dict[int, WebOptionListing] = {}
+            for strike in strikes:
+                strike_rows = pending[strike].result()
+                if not strike_rows:
+                    raise ProviderError(
+                        "IBKR Web API returned no option contracts for listed strike"
+                    )
+                for row in strike_rows:
+                    if row.get("secType") != "OPT":
+                        raise ProviderError("IBKR Web API returned a non-option contract")
+                    expiry = _date(row.get("maturityDate"))
+                    side = row.get("right")
+                    root_name = option_root(row.get("tradingClass"), row.get("localSymbol"))
+                    try:
+                        actual_strike = _STRIKE.validate_python(row.get("strike"))
+                    except ValidationError as exc:
+                        raise ProviderError("Invalid IBKR Web API option strike") from exc
+                    if (expiry is None or side not in {"C", "P"} or root_name is None
+                        or actual_strike != strike or _month(expiry) != month):
+                        raise ProviderError("Incomplete IBKR Web API option contract metadata")
+                    conid = _conid(row)
+                    listing = WebOptionListing(
+                        conid=conid, expiry=expiry, trading_class=root_name,
+                        strike=strike, right=side,
+                        local_symbol=row.get("localSymbol") or None,
+                    )
+                    previous = listings.get(conid)
+                    if previous is not None and previous != listing:
+                        raise ProviderError("Inconsistent IBKR Web API option contract identity")
+                    listings[conid] = listing
+            if not listings:
+                raise ProviderError(
+                    "IBKR Web API returned no option contracts for listed month"
+                )
+            complete = sorted(listings.values(), key=lambda item: (
+                item.expiry, item.trading_class, item.strike, item.right, item.conid
+            ))
+            await self._cache.put(key, _OPT_LISTINGS, complete, 3600)
+            return complete
 
     async def _fop_underlying(
         self, root: str, exchange: str
@@ -632,6 +745,18 @@ class IbkrWebContracts:
         return f"mdh:ibkrweb:optconid:{root}:{expiry:%Y%m%d}:{right}:{strike.normalize():f}"
 
     @staticmethod
+    def _option_root_key(root: str, expiry: date, strike: Decimal, right: str) -> str:
+        return f"mdh:ibkrweb:optroot:{root}:{expiry:%Y%m%d}:{right}:{strike.normalize():f}"
+
+    async def option_root(
+        self, root: str, expiry: date, strike: Decimal, right: str
+    ) -> str | None:
+        """Return the trading class captured with a resolved option conid, if known."""
+        return await self._cache.get(
+            self._option_root_key(stock_root(root), expiry, strike, right), _ROOT
+        )
+
+    @staticmethod
     def _missing_key(
         root: str, expiry: date, strike: Decimal | None = None, right: str | None = None
     ) -> str:
@@ -712,6 +837,12 @@ class IbkrWebContracts:
                     await self._cache.put(
                         self._option_key(root, expiry, strike, side), _CONID, conid, ttl
                     )
+                    trading_class = row.get("tradingClass")
+                    if isinstance(trading_class, str) and trading_class.strip():
+                        await self._cache.put(
+                            self._option_root_key(root, expiry, strike, side),
+                            _ROOT, trading_class.strip().upper(), ttl,
+                        )
             for side in rights:
                 if (strike, side) not in found:
                     await self._cache.put(

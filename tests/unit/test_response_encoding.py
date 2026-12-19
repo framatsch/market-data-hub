@@ -23,7 +23,13 @@ from app.models.earnings import (
     NextEarnings,
 )
 from app.models.news import NewsArticle, NewsMetadata, NewsResponse
-from app.models.options import OptionChain, OptionQuote
+from app.models.options import (
+    ExpirationEntry,
+    ExpiryChain,
+    OptionChain,
+    OptionChainRange,
+    OptionQuote,
+)
 from app.models.price import PriceBar
 from app.models.volatility import (
     ImpliedVolatilityTenor,
@@ -68,6 +74,16 @@ SAMPLES = {
             gamma=0.0, theta=-9.107, vega=None, provider="schwab",
         )],
     )),
+    "/options/{symbol}/chains": envelope(OptionChainRange(
+        underlying_symbol="I:SPX", provider="schwab", from_date=date(2027, 1, 15),
+        to_date=date(2027, 1, 15), expirations=[ExpiryChain(
+            underlying_symbol="I:SPX", expiry=date(2027, 1, 15), provider="schwab",
+            dte=28, option_root="SPXW", options=[],
+        )],
+    )),
+    "/options/{symbol}/expirations": envelope([
+        ExpirationEntry(expiry=date(2027, 1, 15), dte=28, option_root="SPXW"),
+    ]),
     "/companies/{symbol}": envelope(CompanyProfile(
         symbol="AAPL", name="Apple Inc", exchange="NASDAQ", currency="USD",
         website="https://www.apple.com", employees=164000, provider="lseg",

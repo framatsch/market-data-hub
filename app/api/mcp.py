@@ -31,6 +31,7 @@ import logging
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from time import perf_counter
 from typing import Any
 
@@ -58,6 +59,7 @@ from app.services.earnings_service import (
     parse_symbol_list,
 )
 from app.services.news_service import NewsService
+from app.services.option_windows import resolve_option_window, validate_range_strikes
 from app.services.options_service import OptionsService
 from app.services.price_service import PriceService
 from app.services.volatility_service import VolatilityService
@@ -472,6 +474,101 @@ async def _tool_get_option_chain(args: dict[str, Any]) -> dict[str, Any]:
     return _text_content(chain)
 
 
+def _option_range_args(args: dict[str, Any]) -> dict[str, Any]:
+    """Normalize MCP range arguments before the shared service validates the window."""
+    result: dict[str, Any] = {}
+    for key, target in (("from", "from_date"), ("to", "to_date")):
+        value = args.get(key)
+        if value is not None:
+            try:
+                result[target] = date.fromisoformat(value)
+            except (TypeError, ValueError) as exc:
+                raise DataValidationError(f"Invalid {key} date") from exc
+    for key in ("dte_min", "dte_max"):
+        value = args.get(key)
+        if value is not None:
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise DataValidationError(f"{key} must be an integer")
+            result[key] = value
+    provider = args.get("provider")
+    if provider is not None and not isinstance(provider, str):
+        raise DataValidationError("provider must be a string")
+    result["provider_name"] = provider.lower() if isinstance(provider, str) else None
+    return result
+
+
+async def _tool_get_option_chains(args: dict[str, Any]) -> dict[str, Any]:
+    symbol = _symbol(args, OPTION_CHAIN_TYPES)
+    params = _option_range_args(args)
+    try:
+        bounds = {
+            key: Decimal(str(args[key])) if key in args else None
+            for key in ("min_strike", "max_strike")
+        }
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise DataValidationError("Invalid option strike bounds") from exc
+    lower, upper = validate_range_strikes(bounds["min_strike"], bounds["max_strike"])
+    right = args.get("right")
+    if right is not None and right not in ("call", "put"):
+        raise DataValidationError("right must be call or put")
+    market_data_type = args.get("market_data_type")
+    if market_data_type is not None and (
+        isinstance(market_data_type, bool) or not isinstance(market_data_type, int)
+    ):
+        raise DataValidationError("market_data_type must be an integer")
+    allow_partial = args.get("allow_partial", False)
+    if not isinstance(allow_partial, bool):
+        raise DataValidationError("allow_partial must be a boolean")
+    window = resolve_option_window(
+        params.get("from_date"), params.get("to_date"),
+        params.get("dte_min"), params.get("dte_max"),
+    )
+
+    async def load() -> Any:
+        result = await _options_service().get_option_chain_range(
+            symbol, from_date=window.start, to_date=window.end,
+            min_strike=lower, max_strike=upper, right=right,
+            market_data_type=market_data_type,
+            provider_name=params["provider_name"], allow_partial=allow_partial,
+        )
+        if result.partial:
+            response_meta.current().skip_cache = True
+        return result.model_dump(mode="json", by_alias=True)
+
+    data = await cached_call(
+        "options:chains", symbol,
+        {"from": window.start, "to": window.end, "min_strike": lower,
+         "max_strike": upper, "right": right, "market_data_type": market_data_type,
+         "provider": params["provider_name"], "format": "json", "allow_partial": allow_partial},
+        load, refresh=args.get("refresh", False),
+    )
+    return _text_content(data)
+
+
+async def _tool_get_option_expirations(args: dict[str, Any]) -> dict[str, Any]:
+    symbol = _symbol(args, OPTION_CHAIN_TYPES)
+    params = _option_range_args(args)
+    window = resolve_option_window(
+        params.get("from_date"), params.get("to_date"),
+        params.get("dte_min"), params.get("dte_max"),
+    )
+
+    async def load() -> Any:
+        entries = await _options_service().get_option_expirations(
+            symbol, from_date=window.start, to_date=window.end,
+            provider_name=params["provider_name"],
+        )
+        return [entry.model_dump(mode="json") for entry in entries]
+
+    data = await cached_call(
+        "options:expirations", symbol,
+        {"from": window.start, "to": window.end,
+         "provider": params["provider_name"], "format": "json"},
+        load, refresh=args.get("refresh", False),
+    )
+    return _text_content(data)
+
+
 async def _tool_get_option_quote(args: dict[str, Any]) -> dict[str, Any]:
     symbol = _symbol(args, OPTION_UNDERLYING_TYPES)
     option_id = strip_option_prefix(args["option_id"])
@@ -837,7 +934,7 @@ TOOL_REGISTRY: list[dict[str, Any]] = [
     },
     {
         "name": "get_option_chain",
-        "description": "Get all option contracts for a symbol on a given expiry date.",
+        "description": "Get all option contracts for a symbol on a given expiry date. Each contract includes option_root when known; an SPX/SPXW date can contain several contracts per strike and right.",
         "inputSchema": {
             "type": "object",
             "required": ["symbol", "expiry"],
@@ -870,7 +967,7 @@ TOOL_REGISTRY: list[dict[str, Any]] = [
     },
     {
         "name": "get_option_quote",
-        "description": "Get a quote for a specific option contract.",
+        "description": "Get a quote for a specific option contract, including its option_root when known (e.g. SPXW).",
         "inputSchema": {
             "type": "object",
             "required": ["symbol", "option_id"],
@@ -884,6 +981,45 @@ TOOL_REGISTRY: list[dict[str, Any]] = [
                     "type": "string",
                     "description": "Options provider override (e.g. ibkr, ibkrweb, schwab)",
                 },
+            },
+        },
+    },
+    {
+        "name": "get_option_chains",
+        "description": "Complete, bounded option chains for an inclusive ET date/DTE window. Both strikes are required. Default is fail-closed; allow_partial marks failed expiry/root entries.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["symbol", "min_strike", "max_strike"],
+            "properties": {
+                "refresh": {"type": "boolean", "default": False, "description": "Fetch live and refresh the cache"},
+                "symbol": {"type": "string", "description": "Stock/ETF or index underlying; futures ranges return 501"},
+                "from": {"type": "string", "format": "date", "description": "Inclusive ET start date (today by default)"},
+                "to": {"type": "string", "format": "date", "description": "Required inclusive end date for date windows"},
+                "dte_min": {"type": "integer", "description": "Inclusive minimum calendar-day DTE (0 by default)"},
+                "dte_max": {"type": "integer", "description": "Required inclusive maximum calendar-day DTE for DTE windows"},
+                "min_strike": {"type": "number", "description": "Required inclusive lower strike"},
+                "max_strike": {"type": "number", "description": "Required inclusive upper strike"},
+                "right": {"type": "string", "enum": ["call", "put"], "description": "Option side; omitted means both"},
+                "market_data_type": {"type": "integer", "description": "IBKR market data type"},
+                "provider": {"type": "string", "description": "Options provider override"},
+                "allow_partial": {"type": "boolean", "default": False, "description": "Mark unavailable expiries instead of failing if at least one succeeds"},
+            },
+        },
+    },
+    {
+        "name": "get_option_expirations",
+        "description": "List complete expiry/root identities in an inclusive future-only ET date/DTE window without fetching quotes.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["symbol"],
+            "properties": {
+                "refresh": {"type": "boolean", "default": False, "description": "Fetch live and refresh the cache"},
+                "symbol": {"type": "string", "description": "Stock/ETF or index underlying; futures listings return 501"},
+                "from": {"type": "string", "format": "date", "description": "Inclusive ET start date (today by default)"},
+                "to": {"type": "string", "format": "date", "description": "Required inclusive end date for date windows"},
+                "dte_min": {"type": "integer", "description": "Inclusive minimum calendar-day DTE (0 by default)"},
+                "dte_max": {"type": "integer", "description": "Required inclusive maximum calendar-day DTE for DTE windows"},
+                "provider": {"type": "string", "description": "Options provider override"},
             },
         },
     },
@@ -1159,6 +1295,8 @@ TOOL_HANDLERS: dict[str, Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]] 
     "get_last_price": _tool_get_last_price,
     "get_historical_prices": _tool_get_historical_prices,
     "get_option_chain": _tool_get_option_chain,
+    "get_option_chains": _tool_get_option_chains,
+    "get_option_expirations": _tool_get_option_expirations,
     "get_option_quote": _tool_get_option_quote,
     "get_company_profile": _tool_get_company_profile,
     "search_companies": _tool_search_companies,

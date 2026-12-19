@@ -10,6 +10,7 @@ import type { CacheClearResult, CachePolicy, CacheScope, CacheStatus, Provider }
 
 const ttlFields = [
   ['option_chain_seconds', 'Option chains'],
+  ['option_expirations_seconds', 'Option expirations'],
   ['historical_closed_seconds', 'Closed historical ranges'],
   ['historical_open_bar_seconds', 'Open bar (daily and longer)'],
   ['historical_intraday_seconds', 'Intraday bars'],
@@ -22,7 +23,7 @@ const ttlFields = [
 ] as const;
 
 const cacheScopes = [
-  ['options_chain', 'Option chains'],
+  ['options_chain', 'Option chains & expirations'],
   ['historical_prices', 'Historical prices'],
   ['company_profile', 'Company profiles'],
   ['company_search', 'Company search'],
@@ -65,7 +66,7 @@ function PolicyForm({ initial, onSaved }: { initial: CachePolicy; onSaved: () =>
       </Box>
       <FormControlLabel sx={{ mt: 2 }} control={<Switch checked={extend} disabled={save.isPending} onChange={e => setExtend(e.target.checked)} />}
         label="Keep entries until next market open while the market is closed" />
-      <Typography variant="body2" color="text.secondary">The extension applies only to option chains and historical prices, not implied volatility (daily IV is published after the close) or earnings (announced dates change independently of the session). US session model: 09:30–16:00 ET, with 30 min settle grace (extended hours: 04:00–20:00). Holidays count as weekdays. Disable the extension for non-US symbols. Market status TTL is capped at the next session transition.</Typography>
+      <Typography variant="body2" color="text.secondary">The extension applies only to option chains, option expirations and historical prices, not implied volatility (daily IV is published after the close) or earnings (announced dates change independently of the session). Option chain ranges and option expirations are capped at the next ET midnight. US session model: 09:30–16:00 ET, with 30 min settle grace (extended hours: 04:00–20:00). Holidays count as weekdays. Disable the extension for non-US symbols. Market status TTL is capped at the next session transition.</Typography>
       <Alert severity="info" sx={{ my: 2 }}>Changes apply to new entries only. Existing entries keep their TTL; use Clear cache to apply a change immediately.</Alert>
       {save.error && <Alert severity="error" sx={{ mb: 2 }}>{save.error.message}</Alert>}
       <Button type="submit" variant="contained" disabled={invalid || save.isPending}>{save.isPending ? 'Saving…' : 'Save cache policy'}</Button>

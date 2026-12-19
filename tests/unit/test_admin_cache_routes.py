@@ -137,6 +137,22 @@ def test_scoped_provider_clear_exact_match_and_audit(client, cache_redis, audit_
     assert cache_redis.entries == {"foreign": b"f"}
 
 
+def test_option_scope_clears_single_range_and_listing_http_mcp(client, cache_redis):
+    for mode in ("chain", "chains", "expirations"):
+        for channel in ("", "channel=mcp&"):
+            cache_redis.entries[f"mdh:options:{mode}:I%3ASPX:{channel}provider=schwab"] = b"schwab"
+            cache_redis.entries[f"mdh:options:{mode}:I%3ASPX:{channel}provider=ibkr"] = b"ibkr"
+    cache_redis.entries["foreign"] = b"safe"
+    assert client.get("/api/admin/cache").json()["key_counts"]["options_chain"] == 12
+    result = client.post("/api/admin/cache/clear", json={
+        "confirm": True, "scope": "options_chain", "provider": "schwab",
+    })
+    assert result.status_code == 200 and result.json()["deleted"] == 6
+    assert client.get("/api/admin/cache").json()["key_counts"]["options_chain"] == 6
+    assert all("provider=ibkr" in key for key in cache_redis.entries if key != "foreign")
+    assert cache_redis.entries["foreign"] == b"safe"
+
+
 def test_clear_unavailable_and_invalid_scope(client, cache_redis, monkeypatch):
     assert (
         client.post(
@@ -188,11 +204,11 @@ def test_new_scopes_count_and_clear_http_mcp(client, cache_redis, scope, route):
     assert "mdh:options:chain:AAPL:provider=finnhub" in cache_redis.entries
 
 
-@pytest.mark.parametrize("field", ["company_profile_seconds", "company_search_seconds", "company_news_seconds", "market_status_seconds", "volatility_seconds", "earnings_seconds"])
+@pytest.mark.parametrize("field", ["company_profile_seconds", "company_search_seconds", "company_news_seconds", "market_status_seconds", "volatility_seconds", "earnings_seconds", "option_expirations_seconds"])
 def test_new_policy_update_and_validation(client, field):
     result = client.put("/api/admin/cache/policy", json={field: 123})
     assert result.status_code == 200 and result.json()[field] == 123
-    assert len(result.json()) == 11
+    assert len(result.json()) == 12
     for invalid in (-1, 2592001, 1.5, True, None):
         assert client.put("/api/admin/cache/policy", json={field: invalid}).status_code == 422
         assert client.get("/api/admin/cache").json()["policy"][field] == 123

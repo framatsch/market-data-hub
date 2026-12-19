@@ -20,6 +20,7 @@ class ResponseMeta:
     stale_reason: str | None = None
     source_provider: str | None = None
     no_cache: bool = False
+    skip_cache: bool = False  # Partial range data must be retried on the next request.
 
     def record_fetch(self, fetched_at: datetime | None = None) -> None:
         """Record the time of a provider call; the oldest data wins."""

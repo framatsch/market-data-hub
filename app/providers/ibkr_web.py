@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfoNotFoundError
 
 from app.config import settings
 from app.models.company import CompanyProfile, CompanySummary
-from app.models.options import OptionChain, OptionQuote
+from app.models.options import ExpirationInfo, ExpiryResult, OptionChain, OptionQuote
 from app.models.price import PriceBar, PriceQuote
 from app.models.volatility import (
     ImpliedVolatilityTenor,
@@ -31,7 +31,13 @@ from app.providers.ibkr_common import (
     parse_occ_symbol,
 )
 from app.providers.ibkr_web_config import IbkrWebConnectionConfig
-from app.providers.ibkr_web_contracts import IbkrWebContracts, WebContract, stock_root
+from app.providers.ibkr_web_contracts import (
+    IbkrWebContracts,
+    WebContract,
+    WebOptionListing,
+    _month,
+    stock_root,
+)
 from app.providers.ibkr_web_marketdata import (
     HISTORY_WINDOWS,
     OPTION_FIELDS,
@@ -53,7 +59,9 @@ from app.utils.errors import (
     DataNotFoundError,
     DataValidationError,
     ProviderError,
+    ProviderTimeoutError,
 )
+from app.utils.option_symbols import option_root
 from app.utils.symbols import canonical_symbol
 
 _CENTRAL_EXCHANGES = {"CME", "CBOT", "ECBOT", "CFE"}
@@ -333,12 +341,14 @@ class IbkrWebProvider(
         row: _Payload,
         *,
         local_symbol: str | None = None,
+        trading_class: str | None = None,
     ) -> OptionQuote:
         identifier = local_symbol or format_occ_symbol(
             stock_root(root), expiry, right, strike
         )
         return OptionQuote(
             symbol=identifier,
+            option_root=option_root(trading_class, identifier),
             underlying_symbol=root,
             strike=strike,
             expiry=expiry,
@@ -432,9 +442,14 @@ class IbkrWebProvider(
                 row = {}
             elif self._has_option_price(row):
                 usable += 1
+            trading_class = (
+                terms.trading_class if terms is not None else
+                await self.contracts.option_root(root, expiry, strike, side)
+            )
             options.append(
                 self._option_model(
-                    canonical, expiry, strike, side, row, local_symbol=local_symbol
+                    canonical, expiry, strike, side, row, local_symbol=local_symbol,
+                    trading_class=trading_class,
                 )
             )
         if denial is not None and not usable:
@@ -497,7 +512,111 @@ class IbkrWebProvider(
             raise error
         if not self._has_option_price(row):
             raise DataNotFoundError("MarketData", option_id)
-        return self._option_model(symbol, expiry, strike, right, row)
+        return self._option_model(
+            symbol, expiry, strike, right, row, local_symbol=option_id,
+            trading_class=await self.contracts.option_root(root, expiry, strike, right),
+        )
+
+    async def get_option_expirations(
+        self, symbol: str, start: date, end: date, *, sec_type: str = "stock"
+    ) -> list[ExpirationInfo]:
+        """List complete maturity/root identities from every strike of each month."""
+        if sec_type not in self.option_underlying_sec_types - {"future"}:
+            raise CapabilityNotSupportedError(
+                self.name, "option_expirations", sec_type=sec_type,
+                supported=sorted(self.option_underlying_sec_types - {"future"}),
+            )
+        months = await self.contracts.option_months(symbol)
+        found: dict[tuple[date, str], ExpirationInfo] = {}
+        year, month = start.year, start.month
+        while (year, month) <= (end.year, end.month):
+            name = _month(date(year, month, 1))
+            if name in months:
+                for listing in await self.contracts.option_month_listings(symbol, name):
+                    if start <= listing.expiry <= end:
+                        key = (listing.expiry, listing.trading_class)
+                        found[key] = ExpirationInfo(
+                            expiry=listing.expiry, option_root=listing.trading_class,
+                            expiration_type="unknown",
+                        )
+            year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+        return [found[key] for key in sorted(found)]
+
+    async def get_option_chains(
+        self, symbol: str, start: date, end: date, min_strike: Decimal,
+        max_strike: Decimal, right: Literal["call", "put"] | None = None,
+        market_data_type: int | None = None, *, sec_type: str = "stock",
+        expirations: list[ExpirationInfo] | None = None,
+    ) -> list[ExpiryResult]:
+        """Reuse complete month lookups; budget before bounded snapshot batches."""
+        if sec_type not in self.option_underlying_sec_types - {"future"}:
+            raise CapabilityNotSupportedError(
+                self.name, "option_chains", sec_type=sec_type,
+                supported=sorted(self.option_underlying_sec_types - {"future"}),
+            )
+        effective = self._market_data_type(market_data_type)
+        listing = expirations
+        if listing is None:
+            listing = await self.get_option_expirations(symbol, start, end, sec_type=sec_type)
+        if len(listing) > settings.OPTION_RANGE_MAX_EXPIRATIONS:
+            raise DataValidationError("Too many option expiry/root entries", {
+                "expirations": len(listing), "limit": settings.OPTION_RANGE_MAX_EXPIRATIONS,
+            })
+        months = {_month(info.expiry) for info in listing}
+        available = [
+            item for month in sorted(months)
+            for item in await self.contracts.option_month_listings(symbol, month)
+        ]
+        selected: dict[tuple[date, str], list[WebOptionListing]] = {
+            (info.expiry, info.option_root or ""): [] for info in listing
+        }
+        for item in available:
+            key = (item.expiry, item.trading_class)
+            if (key in selected and min_strike <= item.strike <= max_strike
+                    and (right is None or item.right == ("C" if right == "call" else "P"))):
+                selected[key].append(item)
+        count = sum(len(items) for items in selected.values())
+        if count > settings.OPTION_RANGE_MAX_CONTRACTS:
+            raise DataValidationError("Too many selected option contracts", {
+                "contracts": count, "limit": settings.OPTION_RANGE_MAX_CONTRACTS,
+            })
+        conids = [item.conid for items in selected.values() for item in items]
+        snapshots = await self._option_snapshots(conids, fraction=1.0) if conids else {}
+        results: list[ExpiryResult] = []
+        canonical = canonical_symbol(symbol, sec_type)
+        for info in listing:
+            items = selected[info.expiry, info.option_root or ""]
+            options: list[OptionQuote] = []
+            failed = False
+            for item in items:
+                row = snapshots.get(item.conid, {})
+                code = availability(row.get("6509"))
+                if denied := entitlement_error(
+                    row.get("6509"), symbol, sec_type, item.local_symbol or str(item.conid),
+                    market_data_type=effective if code or self._has_option_price(row) else None,
+                ):
+                    raise denied
+                if not self._has_option_price(row):
+                    failed = True
+                    continue
+                try:
+                    identifier = item.local_symbol or format_occ_symbol(
+                        item.trading_class, item.expiry, item.right, item.strike
+                    )
+                except ValueError:
+                    identifier = str(item.conid)
+                options.append(self._option_model(
+                    canonical, item.expiry, item.strike, item.right, row,
+                    local_symbol=identifier, trading_class=item.trading_class,
+                ))
+            if failed:
+                results.append(ExpiryResult(info, error=ProviderTimeoutError(self.name)))
+            else:
+                results.append(ExpiryResult(info, chain=OptionChain(
+                    underlying_symbol=canonical, expiry=info.expiry, provider=self.name,
+                    options=options,
+                )))
+        return results
 
     async def get_implied_volatility(
         self,

@@ -1,0 +1,201 @@
+{
+  "source": "Schwab marketdata/v1 via working-tree SchwabProvider + OptionsService copied to /tmp in the existing MDH pod (existing token, read-only, no prices retained), 2026-12-19 (Saturday; window resolves to 2027-01-18..2027-02-17)",
+  "requests": {
+    "SPY": "dte 30-60, puts 550-600",
+    "SPX": "I:SPX dte 30-60, puts 5500-5800"
+  },
+  "results": {
+    "SPY": {
+      "listing": {
+        "elapsed_ms": 1090,
+        "upstream_requests": 1,
+        "entries": [
+          "2027-01-22/SPY/unknown",
+          "2027-01-29/SPY/unknown"
+        ]
+      },
+      "chains": {
+        "elapsed_ms": 1083,
+        "upstream_requests": 2,
+        "bytes": 7507,
+        "partial": false,
+        "from": "2027-01-18",
+        "to": "2027-02-17",
+        "entries": [
+          {
+            "expiry": "2027-01-22",
+            "root": "SPY",
+            "type": "unknown",
+            "status": "ok",
+            "contracts": 11,
+            "roots_in_contracts": [
+              "SPY"
+            ],
+            "oi_null": 0,
+            "bid_null": 0
+          },
+          {
+            "expiry": "2027-01-29",
+            "root": "SPY",
+            "type": "unknown",
+            "status": "ok",
+            "contracts": 11,
+            "roots_in_contracts": [
+              "SPY"
+            ],
+            "oi_null": 0,
+            "bid_null": 0
+          }
+        ]
+      }
+    },
+    "SPX": {
+      "listing": {
+        "elapsed_ms": 369,
+        "upstream_requests": 1,
+        "entries": [
+          "2027-01-19/SPXW/unknown",
+          "2027-01-20/SPXW/unknown",
+          "2027-01-21/SPXW/unknown",
+          "2027-01-22/SPXW/unknown",
+          "2027-01-25/SPXW/unknown",
+          "2027-01-26/SPXW/unknown",
+          "2027-01-29/SPXW/unknown",
+          "2027-02-01/SPXW/unknown",
+          "2027-02-05/SPXW/unknown",
+          "2027-02-12/SPXW/unknown"
+        ]
+      },
+      "chains": {
+        "elapsed_ms": 1952,
+        "upstream_requests": 3,
+        "bytes": 18630,
+        "partial": false,
+        "from": "2027-01-18",
+        "to": "2027-02-17",
+        "entries": [
+          {
+            "expiry": "2027-01-19",
+            "root": "SPXW",
+            "type": "unknown",
+            "status": "ok",
+            "contracts": 3,
+            "roots_in_contracts": [
+              "SPXW"
+            ],
+            "oi_null": 0,
+            "bid_null": 0
+          },
+          {
+            "expiry": "2027-01-20",
+            "root": "SPXW",
+            "type": "unknown",
+            "status": "ok",
+            "contracts": 3,
+            "roots_in_contracts": [
+              "SPXW"
+            ],
+            "oi_null": 0,
+            "bid_null": 0
+          },
+          {
+            "expiry": "2027-01-21",
+            "root": "SPXW",
+            "type": "unknown",
+            "status": "ok",
+            "contracts": 3,
+            "roots_in_contracts": [
+              "SPXW"
+            ],
+            "oi_null": 0,
+            "bid_null": 0
+          },
+          {
+            "expiry": "2027-01-22",
+            "root": "SPXW",
+            "type": "unknown",
+            "status": "ok",
+            "contracts": 7,
+            "roots_in_contracts": [
+              "SPXW"
+            ],
+            "oi_null": 0,
+            "bid_null": 0
+          },
+          {
+            "expiry": "2027-01-25",
+            "root": "SPXW",
+            "type": "unknown",
+            "status": "ok",
+            "contracts": 3,
+            "roots_in_contracts": [
+              "SPXW"
+            ],
+            "oi_null": 0,
+            "bid_null": 0
+          },
+          {
+            "expiry": "2027-01-26",
+            "root": "SPXW",
+            "type": "unknown",
+            "status": "ok",
+            "contracts": 2,
+            "roots_in_contracts": [
+              "SPXW"
+            ],
+            "oi_null": 0,
+            "bid_null": 0
+          },
+          {
+            "expiry": "2027-01-29",
+            "root": "SPXW",
+            "type": "unknown",
+            "status": "ok",
+            "contracts": 13,
+            "roots_in_contracts": [
+              "SPXW"
+            ],
+            "oi_null": 0,
+            "bid_null": 0
+          },
+          {
+            "expiry": "2027-02-01",
+            "root": "SPXW",
+            "type": "unknown",
+            "status": "ok",
+            "contracts": 3,
+            "roots_in_contracts": [
+              "SPXW"
+            ],
+            "oi_null": 0,
+            "bid_null": 0
+          },
+          {
+            "expiry": "2027-02-05",
+            "root": "SPXW",
+            "type": "unknown",
+            "status": "ok",
+            "contracts": 7,
+            "roots_in_contracts": [
+              "SPXW"
+            ],
+            "oi_null": 0,
+            "bid_null": 0
+          },
+          {
+            "expiry": "2027-02-12",
+            "root": "SPXW",
+            "type": "unknown",
+            "status": "ok",
+            "contracts": 7,
+            "roots_in_contracts": [
+              "SPXW"
+            ],
+            "oi_null": 0,
+            "bid_null": 0
+          }
+        ]
+      }
+    }
+  }
+}

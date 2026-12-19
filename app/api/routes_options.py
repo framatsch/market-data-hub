@@ -27,7 +27,12 @@ from app.cache import cache
 from app.config import settings
 from app.dependencies import OptionsServiceDep, symbol_param
 from app.models.common import ResponseEnvelope
-from app.models.options import OptionChain
+from app.models.options import (
+    ExpirationEntry,
+    OptionChain,
+    OptionChainRange,
+    OptionQuote,
+)
 from app.observability.headers import CSV_RESPONSE_HEADERS
 from app.utils.csv_export import to_csv
 from app.utils.errors import DataValidationError
@@ -44,6 +49,88 @@ ChainUnderlying = Annotated[ParsedSymbol, Depends(symbol_param(OPTION_CHAIN_TYPE
 QuoteUnderlying = Annotated[
     ParsedSymbol, Depends(symbol_param(OPTION_UNDERLYING_TYPES))
 ]
+
+
+@router.get(
+    "/{symbol}/chains",
+    response_model=ResponseEnvelope[OptionChainRange],
+    responses={200: {"headers": CSV_RESPONSE_HEADERS}},
+)
+@cache(expire=settings.CACHE_TTL_OPTION_CHAIN_SECONDS)
+async def get_option_chains(
+    symbol: ChainUnderlying,
+    service: OptionsServiceDep,
+    from_date: date | None = Query(None, alias="from", description="Inclusive start date (ET; defaults to today)"),
+    to_date: date | None = Query(None, alias="to", description="Inclusive end date, required for date windows"),
+    dte_min: int | None = Query(None, description="Inclusive minimum calendar-day DTE in New York"),
+    dte_max: int | None = Query(None, description="Inclusive maximum calendar-day DTE"),
+    min_strike: Decimal = Query(..., description="Required inclusive minimum strike"),
+    max_strike: Decimal = Query(..., description="Required inclusive maximum strike"),
+    right: Literal["call", "put"] | None = Query(None, description="Option side, or both"),
+    market_data_type: int | None = Query(None, description="IBKR market data type (1 live, 2 frozen, 3 delayed)"),
+    provider: str | None = Query(None, description="Options provider override"),
+    allow_partial: bool = Query(False, description="Opt in to marked unavailable expiries; default fails closed"),
+    format: Literal["json", "csv"] = Query("json", description="Response format"),
+) -> Any:
+    """Fetch bounded option chains for every listed expiry/root in an ET date/DTE window."""
+    result = await service.get_option_chain_range(
+        symbol, from_date, to_date, dte_min, dte_max, min_strike, max_strike,
+        right, market_data_type, provider.lower() if provider else None, allow_partial,
+    )
+    if result.partial:
+        response_meta.current().skip_cache = True
+    if format == "csv":
+        rows: list[dict[str, Any]] = []
+        for entry in result.expirations:
+            metadata = {
+                "expiry": entry.expiry.isoformat(), "dte": entry.dte,
+                "expiration_type": entry.expiration_type,
+                "option_root": entry.option_root, "status": entry.status,
+                "error.code": entry.error.code if entry.error else None,
+            }
+            contracts: list[OptionQuote | None] = list(entry.options) or [None]
+            for option in contracts:
+                contract = (
+                    option.model_dump(mode="json") if option is not None
+                    else dict.fromkeys(OptionQuote.model_fields)
+                )
+                rows.append({**contract, **metadata})
+        filename = f"{url_quote(symbol.canonical, safe='')}_options_chains.csv"
+        media_type, data = to_csv(rows, filename)
+        return Response(content=data, media_type=media_type,
+                        headers={"Content-Disposition": f"attachment; filename={filename}",
+                                 **response_meta.csv_headers()})
+    return response_meta.envelope(result)
+
+
+@router.get(
+    "/{symbol}/expirations",
+    response_model=ResponseEnvelope[list[ExpirationEntry]],
+    responses={200: {"headers": CSV_RESPONSE_HEADERS}},
+)
+@cache(expire=settings.CACHE_TTL_OPTION_EXPIRATIONS_SECONDS)
+async def get_option_expirations(
+    symbol: ChainUnderlying,
+    service: OptionsServiceDep,
+    from_date: date | None = Query(None, alias="from", description="Inclusive start date (ET; defaults to today)"),
+    to_date: date | None = Query(None, alias="to", description="Inclusive end date, required for date windows"),
+    dte_min: int | None = Query(None, description="Inclusive minimum calendar-day DTE"),
+    dte_max: int | None = Query(None, description="Inclusive maximum calendar-day DTE"),
+    provider: str | None = Query(None, description="Options provider override"),
+    format: Literal["json", "csv"] = Query("json", description="Response format"),
+) -> Any:
+    """List complete option expiry/root identities without fetching contracts."""
+    entries = await service.get_option_expirations(
+        symbol, from_date, to_date, dte_min, dte_max,
+        provider.lower() if provider else None,
+    )
+    if format == "csv":
+        filename = f"{url_quote(symbol.canonical, safe='')}_option_expirations.csv"
+        media_type, data = to_csv([entry.model_dump(mode="json") for entry in entries], filename)
+        return Response(content=data, media_type=media_type,
+                        headers={"Content-Disposition": f"attachment; filename={filename}",
+                                 **response_meta.csv_headers()})
+    return response_meta.envelope(entries)
 
 
 @router.get(
@@ -85,6 +172,9 @@ async def get_option_chain(
     trading class determine the underlying contract, not the front month.
     `ibkr` and `ibkrweb` support `F:ES` and `F:CL`. An unimplemented instrument
     or futures root returns 501. An ambiguous date returns 422 with the available classes.
+    Every option includes `option_root` when known. On an index expiry such as
+    SPX/SPXW, several contracts can share a strike and right; CSV has one row
+    per contract, including its root.
 
     Query Parameters:
     - expiry: Required for futures; defaults to today for other underlyings
@@ -121,7 +211,9 @@ async def get_option_chain(
             rows = [{**option.model_dump(), **metadata} for option in chain.options]
             content_type, csv_data = to_csv(rows, filename)
         else:
-            content_type, csv_data = to_csv(chain.model_dump(), filename)
+            content_type, csv_data = to_csv(
+                [option.model_dump() for option in chain.options], filename
+            )
         return Response(
             content=csv_data,
             media_type=content_type,
@@ -154,6 +246,7 @@ async def get_option_quote(
 
     `option_id` may carry the `O:` prefix (`O:AAPL250117C00150000`), which is
     stripped before the provider call.
+    The response includes `option_root` when known (e.g. SPXW rather than SPX).
 
     Query Parameters:
     - market_data_type: 1=Live (requires Level 2 subscription), 2=Frozen (OPRA), 3=Delayed (default, free)

@@ -36,8 +36,16 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Literal
 
+import httpx
+
 from app.config import settings
-from app.models.options import OptionChain, OptionQuote
+from app.models.options import (
+    ExpirationInfo,
+    ExpirationType,
+    ExpiryResult,
+    OptionChain,
+    OptionQuote,
+)
 from app.models.price import PriceBar, PriceQuote
 from app.observability.metrics import PROVIDER_RATE_LIMITS, UPSTREAM_REQUESTS
 from app.providers.base import BaseOptionsProvider, BasePriceProvider
@@ -53,6 +61,7 @@ from app.utils.errors import (
     ProviderTimeoutError,
     not_entitled,
 )
+from app.utils.option_symbols import normalized_option_symbol, option_root
 from app.utils.webhooks import validate_webhook_url
 
 try:
@@ -112,6 +121,33 @@ def _option_iv_fraction(value: Any) -> float | None:
         return fraction if math.isfinite(fraction) else None
     except (InvalidOperation, TypeError, ValueError, OverflowError):
         return None
+
+
+def _option_root(contract: dict[str, Any]) -> str | None:
+    """Use Schwab's per-contract root, then the contract's OCC symbol."""
+    return option_root(contract.get("optionRoot"), contract.get("symbol"))
+
+
+def _schwab_series(expiration_type: Any, root: str, standard_root: str) -> ExpirationType:
+    """Map only hints verified live on 2026-12-18 (see add-option-chain-ranges 0.2).
+
+    Schwab's ``S`` marks the standard monthly *date*, not every root on it (SPXW is
+    listed under ``S`` next to SPX). ``W`` covers dailies, weeklies and quarter/month
+    ends alike, and no other code was observed, so everything else stays ``unknown``.
+    """
+    if expiration_type == "S" and root == standard_root:
+        return "monthly"
+    return "unknown"
+
+
+def _chunks(start: date, end: date, days: int) -> list[tuple[date, date]]:
+    """Inclusive, contiguous windows of at most ``days`` calendar days."""
+    windows: list[tuple[date, date]] = []
+    while start <= end:
+        stop = min(end, start + timedelta(days=days - 1))
+        windows.append((start, stop))
+        start = stop + timedelta(days=1)
+    return windows
 
 
 class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
@@ -554,6 +590,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         max_strike: Decimal | None,
     ) -> list[OptionQuote]:
         options: list[OptionQuote] = []
+        seen: dict[tuple[Any, ...], OptionQuote] = {}
 
         option_maps: tuple[tuple[Literal["call", "put"], str], ...] = (
             ("call", "callExpDateMap"),
@@ -579,32 +616,43 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
                 for contracts in strike_map.values():
                     if not isinstance(contracts, list) or not contracts:
                         continue
-                    contract = contracts[0]
-                    if not isinstance(contract, dict):
-                        continue
+                    for contract in contracts:
+                        if not isinstance(contract, dict):
+                            continue
 
-                    strike_raw = contract.get("strikePrice")
-                    if strike_raw is None:
-                        continue
+                        strike_raw = contract.get("strikePrice")
+                        if strike_raw is None:
+                            continue
 
-                    strike = Decimal(str(strike_raw))
-                    if min_strike is not None and strike < min_strike:
-                        continue
-                    if max_strike is not None and strike > max_strike:
-                        continue
+                        strike = Decimal(str(strike_raw))
+                        if min_strike is not None and strike < min_strike:
+                            continue
+                        if max_strike is not None and strike > max_strike:
+                            continue
 
-                    last = contract.get("last")
-                    mark = contract.get("mark")
-                    price_raw = last or mark
-                    if price_raw is None:
-                        continue
+                        last = contract.get("last")
+                        mark = contract.get("mark")
+                        price_raw = last or mark
+                        if price_raw is None:
+                            continue
 
-                    symbol_value = (
-                        contract.get("symbol") or contract.get("description") or ""
-                    )
-                    options.append(
-                        OptionQuote(
-                            symbol=str(symbol_value),
+                        raw_symbol = contract.get("symbol")
+                        norm_symbol = (
+                            normalized_option_symbol(raw_symbol)
+                            if isinstance(raw_symbol, str)
+                            else ""
+                        )
+                        symbol_value = str(
+                            raw_symbol or contract.get("description") or ""
+                        )
+                        root = _option_root(contract)
+                        identity = (
+                            ("symbol", norm_symbol)
+                            if norm_symbol
+                            else ("contract", root, option_type, expiry, strike)
+                        )
+                        item = OptionQuote(
+                            symbol=symbol_value,
                             underlying_symbol=symbol,
                             strike=strike,
                             expiry=expiry,
@@ -622,18 +670,32 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
                             open_interest=int(contract["openInterest"])
                             if contract.get("openInterest") is not None
                             else None,
-                            implied_volatility=_option_iv_fraction(
-                                contract.get("volatility")
-                            ),
+                            implied_volatility=_option_iv_fraction(contract.get("volatility")),
                             delta=contract.get("delta"),
                             gamma=contract.get("gamma"),
                             theta=contract.get("theta"),
                             vega=contract.get("vega"),
                             provider="schwab",
+                            option_root=root,
                         )
-                    )
+                        if previous := seen.get(identity):
+                            if (previous.price, previous.bid, previous.ask) != (
+                                item.price, item.bid, item.ask
+                            ):
+                                logger.warning(
+                                    "schwab_option_duplicate symbol=%s root=%s strike=%s",
+                                    item.symbol, root, strike,
+                                    extra={"event": "schwab_option_duplicate"},
+                                )
+                            else:
+                                logger.debug("Duplicate Schwab option contract: %s", item.symbol)
+                            continue
+                        seen[identity] = item
+                        options.append(item)
 
-        return sorted(options, key=lambda item: (item.type, item.strike))
+        return sorted(
+            options, key=lambda item: (item.type, item.strike, item.option_root or "", item.symbol)
+        )
 
     def _mark_paused(self) -> bool:
         was_initialized = self._client is not None
@@ -974,19 +1036,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         await self._check_rate_limit()
         client = await self._get_client()
 
-        contract_type: Any = {None: "ALL", "call": "CALL", "put": "PUT"}[right]
-        options_ns = getattr(type(client), "Options", None)
-        contract_type_enum = (
-            getattr(options_ns, "ContractType", None)
-            if options_ns is not None
-            else None
-        )
-        if contract_type_enum is not None:
-            contract_type = {
-                None: contract_type_enum.ALL,
-                "call": contract_type_enum.CALL,
-                "put": contract_type_enum.PUT,
-            }[right]
+        contract_type = self._contract_type(client, right)
 
         try:
             UPSTREAM_REQUESTS.labels("schwab").inc()
@@ -1024,6 +1074,219 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         return OptionChain(
             underlying_symbol=symbol, expiry=expiry, options=options, provider="schwab"
         )
+
+    @staticmethod
+    def _contract_type(client: Any, right: Literal["call", "put"] | None) -> Any:
+        """schwab-py's enum when the client exposes it, else the raw API value."""
+        options_ns = getattr(type(client), "Options", None)
+        enum = getattr(options_ns, "ContractType", None) if options_ns is not None else None
+        if enum is None:
+            return {None: "ALL", "call": "CALL", "put": "PUT"}[right]
+        return {None: enum.ALL, "call": enum.CALL, "put": enum.PUT}[right]
+
+    async def get_option_expirations(
+        self, symbol: str, start: date, end: date, *, sec_type: str = "stock"
+    ) -> list[ExpirationInfo]:
+        """Every listed (date, root) in the window; series only from verified hints."""
+        native = _native_symbol(symbol, sec_type)
+        await self._check_rate_limit()
+        client = await self._get_client()
+        try:
+            UPSTREAM_REQUESTS.labels("schwab").inc()
+            response = await asyncio.wait_for(
+                client.get_option_expiration_chain(native), timeout=self.timeout_seconds
+            )
+        except (TimeoutError, httpx.TimeoutException):
+            raise ProviderTimeoutError("schwab", details={
+                "reason": "request timeout", "timeout_seconds": self.timeout_seconds,
+            })
+        if response.status_code != _HTTP_OK:
+            self._map_schwab_option_http_error(
+                response.status_code, symbol, "option expiration",
+                self._entitlement_error(response, symbol, sec_type, native),
+            )
+        data = response.json()
+        items = data.get("expirationList") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            raise ProviderError("Schwab expiration chain lacks an expiration list")
+        standard_root = native.lstrip("$").upper()
+        entries: dict[tuple[date, str], ExpirationInfo] = {}
+        for item in items:
+            if not isinstance(item, dict):
+                raise ProviderError("Schwab expiration chain returned an invalid entry")
+            try:
+                expiry = date.fromisoformat(str(item.get("expirationDate"))[:10])
+            except ValueError as exc:
+                raise ProviderError("Schwab expiration chain returned an invalid date") from exc
+            if not start <= expiry <= end:
+                continue
+            raw_roots = item.get("optionRoots")
+            if not isinstance(raw_roots, str):
+                raise ProviderError(
+                    "Schwab expiration lacks option roots",
+                    details={"expiry": expiry.isoformat()},
+                )
+            roots = [
+                root.strip().upper()
+                for root in raw_roots.split(",") if root.strip()
+            ]
+            if not roots:
+                # Without roots, SPX/SPXW-style series could not be kept apart.
+                raise ProviderError(
+                    "Schwab expiration lacks option roots",
+                    details={"expiry": expiry.isoformat()},
+                )
+            for root in roots:
+                entries[expiry, root] = ExpirationInfo(
+                    expiry=expiry, option_root=root,
+                    expiration_type=_schwab_series(item.get("expirationType"), root, standard_root),
+                )
+        return [entries[key] for key in sorted(entries)]
+
+    async def get_option_chains(
+        self, symbol: str, start: date, end: date, min_strike: Decimal,
+        max_strike: Decimal, right: Literal["call", "put"] | None = None,
+        market_data_type: int | None = None, *, sec_type: str = "stock",
+        expirations: list[ExpirationInfo] | None = None,
+    ) -> list[ExpiryResult]:
+        """Sequential native date chunks; a failed chunk is bisected once."""
+        del market_data_type  # Schwab options endpoint does not expose data-type selection.
+        listing = expirations
+        if listing is None:
+            listing = await self.get_option_expirations(symbol, start, end, sec_type=sec_type)
+        if len(listing) > settings.OPTION_RANGE_MAX_EXPIRATIONS:
+            raise DataValidationError("Too many option expiry/root entries", {
+                "expirations": len(listing), "limit": settings.OPTION_RANGE_MAX_EXPIRATIONS,
+            })
+        if not listing:
+            return []
+        native = _native_symbol(symbol, sec_type)
+        dates = sorted({info.expiry for info in listing})
+        found: dict[tuple[date, str | None], ExpiryResult] = {}
+        selected = 0
+        for window in _chunks(dates[0], dates[-1], settings.SCHWAB_OPTION_RANGE_CHUNK_DAYS):
+            infos = [info for info in listing if window[0] <= info.expiry <= window[1]]
+            if not infos:
+                continue
+            for result in await self._range_chunk(
+                symbol, native, sec_type, window, infos, min_strike, max_strike, right,
+                bisect=True,
+            ):
+                found[result.info.expiry, result.info.option_root] = result
+                selected += len(result.chain.options) if result.chain else 0
+            # Stop paging as soon as the budget is exceeded; never truncate silently.
+            if selected > settings.OPTION_RANGE_MAX_CONTRACTS:
+                raise DataValidationError("Too many selected option contracts", {
+                    "contracts": selected, "limit": settings.OPTION_RANGE_MAX_CONTRACTS,
+                })
+        return [
+            found[info.expiry, info.option_root]
+            for info in sorted(listing, key=lambda item: (item.expiry, item.option_root or ""))
+        ]
+
+    async def _range_chunk(
+        self, symbol: str, native: str, sec_type: str, window: tuple[date, date],
+        infos: list[ExpirationInfo], min_strike: Decimal, max_strike: Decimal,
+        right: Literal["call", "put"] | None, *, bisect: bool,
+    ) -> list[ExpiryResult]:
+        data = await self._range_request(symbol, native, sec_type, window, right)
+        if not isinstance(data, AppError):
+            return self._range_results(symbol, data, infos, min_strike, max_strike, right)
+        dates = sorted({info.expiry for info in infos})
+        if not bisect or len(dates) < 2:
+            return [ExpiryResult(info, error=data) for info in infos]
+        middle = dates[(len(dates) - 1) // 2]
+        halves = (
+            ((window[0], middle), [info for info in infos if info.expiry <= middle]),
+            ((middle + timedelta(days=1), window[1]),
+             [info for info in infos if info.expiry > middle]),
+        )
+        results: list[ExpiryResult] = []
+        for half, members in halves:
+            results.extend(await self._range_chunk(
+                symbol, native, sec_type, half, members, min_strike, max_strike, right,
+                bisect=False,
+            ))
+        return results
+
+    async def _range_request(
+        self, symbol: str, native: str, sec_type: str, window: tuple[date, date],
+        right: Literal["call", "put"] | None,
+    ) -> dict[str, Any] | AppError:
+        """Request-level failures raise; chunk-level ones are returned for bisection."""
+        await self._check_rate_limit()
+        client = await self._get_client()
+        try:
+            UPSTREAM_REQUESTS.labels("schwab").inc()
+            response = await asyncio.wait_for(
+                client.get_option_chain(
+                    native, contract_type=self._contract_type(client, right),
+                    from_date=window[0], to_date=window[1],
+                ),
+                timeout=self.timeout_seconds,
+            )
+        except (TimeoutError, httpx.TimeoutException):
+            return ProviderTimeoutError("schwab", details={
+                "reason": "request timeout", "timeout_seconds": self.timeout_seconds,
+            })
+        if response.status_code >= 500:  # Schwab reports oversized chains as 502.
+            return ProviderError(
+                "Schwab option chain range request failed",
+                details={"status_code": response.status_code},
+            )
+        if response.status_code != _HTTP_OK:
+            self._map_schwab_option_http_error(
+                response.status_code, symbol, "option chain",
+                self._entitlement_error(response, symbol, sec_type, native),
+            )
+        data = response.json()
+        if not isinstance(data, dict) or data.get("status") == "FAILED":
+            return ProviderError("Schwab option chain range returned no chain")
+        return data
+
+    def _range_results(
+        self, symbol: str, data: dict[str, Any], infos: list[ExpirationInfo],
+        min_strike: Decimal, max_strike: Decimal, right: Literal["call", "put"] | None,
+    ) -> list[ExpiryResult]:
+        """Split one chunk by listed (date, root); an omitted listed root is a failure."""
+        maps = {None: ("callExpDateMap", "putExpDateMap"),
+                "call": ("callExpDateMap",), "put": ("putExpDateMap",)}[right]
+        present: dict[date, set[str | None]] = {}
+        for map_key in maps:
+            exp_map = data.get(map_key)
+            for key, strikes in (exp_map.items() if isinstance(exp_map, dict) else ()):
+                try:
+                    expiry = date.fromisoformat(str(key).split(":", 1)[0])
+                except ValueError:
+                    continue
+                roots = present.setdefault(expiry, set())
+                for contracts in (strikes.values() if isinstance(strikes, dict) else ()):
+                    for contract in contracts if isinstance(contracts, list) else ():
+                        if isinstance(contract, dict):
+                            roots.add(_option_root(contract))
+        parsed: dict[date, list[OptionQuote]] = {}
+        results: list[ExpiryResult] = []
+        for info in infos:
+            if info.option_root not in present.get(info.expiry, set()):
+                results.append(ExpiryResult(info, error=ProviderError(
+                    "Schwab option chain omitted a listed expiry/root",
+                    details={"expiry": info.expiry.isoformat(), "option_root": info.option_root},
+                )))
+                continue
+            if info.expiry not in parsed:
+                parsed[info.expiry] = self._parse_option_chain(
+                    symbol, data, info.expiry, min_strike, max_strike
+                )
+            options = [
+                option for option in parsed[info.expiry]
+                if option.option_root == info.option_root
+                and (right is None or option.type == right)
+            ]
+            results.append(ExpiryResult(info, chain=OptionChain(
+                underlying_symbol=symbol, expiry=info.expiry, options=options,
+                provider="schwab",
+            )))
+        return results
 
     async def get_option_quote(
         self,
@@ -1077,7 +1340,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
                 self._parse_occ_symbol(option_id)
             )
             chain = await self.get_option_chain(
-                symbol=parsed_underlying,
+                symbol=symbol or parsed_underlying,
                 expiry=parsed_expiry,
                 min_strike=parsed_strike,
                 max_strike=parsed_strike,
@@ -1087,7 +1350,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
             matches = [
                 opt
                 for opt in chain.options
-                if opt.type == parsed_right and opt.strike == parsed_strike
+                if normalized_option_symbol(opt.symbol) == normalized_option_symbol(option_id)
             ]
             if not matches:
                 raise DataNotFoundError("OptionContract", option_id)
@@ -1127,6 +1390,23 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
             theta=theta,
             vega=vega,
             provider="schwab",
+            option_root=option_root(
+                next(
+                    (
+                        candidate.strip()
+                        for candidate in (
+                            quote.get("optionRoot"),
+                            entry.get("optionRoot"),
+                            entry["reference"].get("optionRoot")
+                            if isinstance(entry.get("reference"), dict)
+                            else None,
+                        )
+                        if isinstance(candidate, str) and candidate.strip()
+                    ),
+                    None,
+                ),
+                option_id,
+            ),
         )
 
     async def close(self) -> None:

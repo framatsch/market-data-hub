@@ -1,7 +1,8 @@
 """Coverage for company/meta HTTP and MCP response-cache integration."""
 
 import json
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -21,7 +22,13 @@ from app.market_hours import ET
 from app.models.common import MarketStatus
 from app.models.company import CompanyProfile, CompanySummary
 from app.models.news import NewsArticle
-from app.models.options import OptionChain
+from app.models.options import (
+    ExpirationEntry,
+    ExpiryChain,
+    OptionChain,
+    OptionChainRange,
+    OptionQuote,
+)
 from app.utils.errors import AppError
 from app.utils.symbols import parse_symbol
 
@@ -199,6 +206,111 @@ async def test_mcp_option_chain_trading_class_cache_partition(cache_redis, servi
     await handler({**args, "trading_class": "ES"})
     assert services[3].get_option_chain.await_count == 2
     assert {key.rsplit("=", 1)[-1] for key in cache_redis.entries} == {"EW3", "ES"}
+
+
+async def test_mcp_multi_root_chain_cache_preserves_identity(cache_redis, services):
+    options = services[3]
+    expiry = date(2027, 1, 15)
+    options.get_option_chain.return_value = OptionChain(
+        underlying_symbol="I:SPX", expiry=expiry, provider="schwab",
+        options=[OptionQuote(
+            symbol=f"{root:<6}270115C07215000", underlying_symbol="I:SPX",
+            strike=Decimal(7215), expiry=expiry, type="call", price=Decimal(12),
+            provider="schwab", option_root=root,
+        ) for root in ("SPX", "SPXW")],
+    )
+    args = {"symbol": "I:SPX", "expiry": "2027-01-15", "provider": "schwab"}
+    first = await mcp._tool_get_option_chain(args)
+    second = await mcp._tool_get_option_chain(args)
+    assert first == second
+    assert options.get_option_chain.await_count == 1
+    text = first["content"][0]["text"]
+    assert '"option_root": "SPX"' in text and '"option_root": "SPXW"' in text
+    assert next(iter(cache_redis.entries)) == (
+        "mdh:options:chain:I%3ASPX:channel=mcp&expiry=2027-01-15&provider=schwab"
+    )
+    key = next(iter(cache_redis.entries))
+    old = options.get_option_chain.return_value.model_dump(mode="json")
+    for quote in old["options"]:
+        quote.pop("option_root")
+    cache_redis.entries[key] = json.dumps(old).encode()
+    legacy = await mcp._tool_get_option_chain(args)
+    assert '"option_root"' not in legacy["content"][0]["text"]
+    assert options.get_option_chain.await_count == 1
+
+
+async def test_mcp_range_listing_cache_and_partial_retry(cache_redis, services):
+    options = services[3]
+    day = datetime.now(ET).date()
+    options.get_option_chain_range = AsyncMock(return_value=OptionChainRange(
+        underlying_symbol="SPY", provider="schwab", from_date=day, to_date=day,
+        expirations=[],
+    ))
+    options.get_option_expirations = AsyncMock(return_value=[
+        ExpirationEntry(expiry=day, dte=0, option_root="SPY"),
+    ])
+    params = {"symbol": "SPY", "dte_max": 0, "provider": "schwab"}
+    range_args = {**params, "min_strike": 550, "max_strike": 600}
+    assert await mcp._tool_get_option_chains(range_args) == await mcp._tool_get_option_chains(range_args)
+    assert await mcp._tool_get_option_expirations(params) == await mcp._tool_get_option_expirations(params)
+    assert options.get_option_chain_range.await_count == 1
+    assert options.get_option_expirations.await_count == 1
+    assert {key.split(":")[2] for key in cache_redis.entries} == {"chains", "expirations"}
+    options.get_option_chain_range.return_value = options.get_option_chain_range.return_value.model_copy(
+        update={"partial": True}
+    )
+    for _ in range(2):
+        await mcp._tool_get_option_chains({**range_args, "allow_partial": True})
+    assert options.get_option_chain_range.await_count == 3
+    assert len(cache_redis.entries) == 2
+
+
+async def test_mcp_option_chain_modes_are_isolated(cache_redis, services):
+    options = services[3]
+    day = datetime.now(ET).date()
+    options.get_option_chain.return_value = OptionChain(
+        underlying_symbol="SPY", expiry=day, options=[], provider="schwab",
+    )
+    options.get_option_chain_range = AsyncMock(return_value=OptionChainRange(
+        underlying_symbol="SPY", provider="schwab", from_date=day, to_date=day,
+        expirations=[ExpiryChain(
+            underlying_symbol="SPY", expiry=day, provider="schwab",
+            options=[], dte=0, option_root="SPY",
+        )],
+    ))
+    options.get_option_expirations = AsyncMock(return_value=[
+        ExpirationEntry(expiry=day, dte=0, option_root="SPY"),
+    ])
+    single_args = {"symbol": "SPY", "expiry": day.isoformat(), "provider": "schwab"}
+    range_args = {
+        "symbol": "SPY", "from": day.isoformat(), "to": day.isoformat(),
+        "min_strike": 550, "max_strike": 600, "provider": "schwab",
+    }
+    listing_args = {"symbol": "SPY", "from": day.isoformat(), "to": day.isoformat(), "provider": "schwab"}
+
+    # Range cached -> single is still a MISS
+    await mcp._tool_get_option_chains(range_args)
+    await mcp._tool_get_option_chain(single_args)
+    assert options.get_option_chain_range.await_count == 1
+    assert options.get_option_chain.await_count == 1
+
+    # Reverse: single cached -> range and listing are MISSes and single key/TTL stay untouched
+    cache_redis.entries.clear()
+    cache_redis.ttls.clear()
+    await mcp._tool_get_option_chain(single_args)
+    single_key = next(iter(cache_redis.entries))
+    single_value = cache_redis.entries[single_key]
+    single_ttl = cache_redis.ttls[single_key]
+
+    await mcp._tool_get_option_chains(range_args)
+    await mcp._tool_get_option_expirations(listing_args)
+    assert options.get_option_chain.await_count == 2
+    assert options.get_option_chain_range.await_count == 2
+    assert options.get_option_expirations.await_count == 1
+    assert cache_redis.entries[single_key] == single_value
+    assert cache_redis.ttls[single_key] == single_ttl
+    assert all("channel=mcp" in key for key in cache_redis.entries)
+    assert {key.split(":")[2] for key in cache_redis.entries} == {"chain", "chains", "expirations"}
 
 
 async def test_mcp_helper_refresh_overwrites_and_isolates_http(cache_redis, client):

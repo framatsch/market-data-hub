@@ -14,6 +14,7 @@ SETTINGS_ALLOWLIST = frozenset(
         "default_earnings_upcoming_provider",
         "default_earnings_history_provider",
         "cache_ttl_option_chain_seconds",
+        "cache_ttl_option_expirations_seconds",
         "cache_ttl_historical_closed_seconds",
         "cache_ttl_historical_open_bar_seconds",
         "cache_ttl_historical_intraday_seconds",

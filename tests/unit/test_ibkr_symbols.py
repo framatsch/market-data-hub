@@ -1,6 +1,6 @@
 """IBKR native mapping of canonical (root, sec_type) for prices."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -15,6 +15,12 @@ from app.providers.ibkr import IBKRProvider
 from app.utils.errors import DataNotFoundError, ProviderNotEntitledError
 
 NOW = datetime(2026, 11, 6, 15, tzinfo=UTC)
+
+
+class _FixtureDate(date):
+    @classmethod
+    def today(cls) -> date:
+        return NOW.date()
 
 
 def future_details(symbol, expiry, exchange, local_symbol):
@@ -33,6 +39,8 @@ def priced_ticker(contract, price=5000.0):
 
 @pytest.fixture
 def provider(monkeypatch):
+    # Futures expiry fixtures below are relative to NOW, not wall-clock today.
+    monkeypatch.setattr(ibkr, "date", _FixtureDate)
     client = Mock()
     client.errorEvent = Event()
     client.wrapper = SimpleNamespace(ticker2ReqId={"mktData": {}})

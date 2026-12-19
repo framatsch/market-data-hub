@@ -1,10 +1,12 @@
-from datetime import date, datetime
+import csv
+import json
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.testclient import TestClient
 from fastapi_cache import FastAPICache
 from pydantic import ValidationError
@@ -16,7 +18,15 @@ from app.api import routes_options, routes_prices
 from app.config import settings
 from app.dependencies import get_options_service, get_price_service
 from app.market_hours import ET, as_utc, next_open
-from app.models.options import OptionChain, OptionQuote
+from app.models.options import (
+    ExpirationEntry,
+    ExpiryChain,
+    OptionChain,
+    OptionChainRange,
+    OptionQuote,
+)
+from app.services import option_windows
+from app.utils.errors import DataValidationError
 
 NOW = datetime(2026, 11, 4, 11, tzinfo=ET)
 
@@ -105,6 +115,18 @@ def test_policy_extension_off_extended_hours_and_zero(policy):
     assert policy.resolve("options:chain", {}, evening) == 0
     assert policy.resolve("prices:history", {"interval": "1m"}, evening) == 0
     assert policy.resolve("unknown", {}, NOW, 42) == 42
+
+
+def test_range_policies_are_capped_at_et_midnight_even_when_closed(policy):
+    before_midnight = datetime(2026, 11, 6, 23, 59, tzinfo=ET)
+    for route, expected in (("options:chains", 60), ("options:expirations", 60)):
+        assert policy.resolve(route, {"from": "2026-11-18", "to": "2026-12-18"}, before_midnight) == expected
+    during_session = datetime(2026, 11, 6, 11, tzinfo=ET)
+    assert policy.resolve("options:chains", {}, during_session) == 900
+    assert policy.resolve("options:expirations", {}, during_session) == 3600
+    policy.values.option_expirations_seconds = 0
+    assert policy.resolve("options:expirations", {}, before_midnight) == 0
+    assert policy.resolve("options:chain", {}, before_midnight) > 60  # single mode unchanged
 
 
 @pytest.mark.parametrize(
@@ -439,6 +461,233 @@ def test_json_csv_hit_miss(route_client, cache_redis, path, service, format):
     assert conditional.status_code == 304
 
 
+@pytest.mark.parametrize("format", ["json", "csv"])
+def test_index_multi_root_cache_keeps_contracts_and_key(route_client, cache_redis, format):
+    client, options, _ = route_client
+    expiry = date(2027, 1, 15)
+    quotes = [
+        OptionQuote(
+            symbol=f"{root:<6}270115C07215000", underlying_symbol="I:SPX",
+            strike=Decimal(7215), expiry=expiry, type="call", price=Decimal(12),
+            provider="schwab", option_root=root,
+        )
+        for root in ("SPX", "SPXW")
+    ]
+    options.get_option_chain.return_value = OptionChain(
+        underlying_symbol="I:SPX", expiry=expiry, options=quotes, provider="schwab",
+    )
+    url = f"/options/I:SPX/chain?expiry=2027-01-15&provider=schwab&format={format}"
+    first, second = client.get(url), client.get(url)
+    assert first.status_code == second.status_code == 200
+    assert second.content == first.content
+    assert second.headers["x-fastapi-cache"] == "HIT"
+    assert options.get_option_chain.await_count == 1
+    if format == "csv":
+        assert [row["option_root"] for row in csv.DictReader(first.text.splitlines())] == ["SPX", "SPXW"]
+    else:
+        assert [o["option_root"] for o in first.json()["data"]["options"]] == ["SPX", "SPXW"]
+    key = next(iter(cache_redis.entries))
+    suffix = f"&format={format}"
+    assert key == f"mdh:options:chain:I%3ASPX:expiry=2027-01-15{suffix}&provider=schwab"
+    if format == "json":
+        old = first.json()
+        for quote in old["data"]["options"]:
+            quote.pop("option_root")
+        cache_redis.entries[key] = response_cache.MdhJsonCoder.encode(
+            Response(json.dumps(old), media_type="application/json")
+        )
+        cached = client.get(url)
+        assert cached.status_code == 200
+        assert "option_root" not in cached.json()["data"]["options"][0]
+        assert options.get_option_chain.await_count == 1
+
+
+def test_range_listing_and_single_keys_are_isolated(route_client, cache_redis):
+    client, options, _ = route_client
+    expiry = date(2027, 1, 15)
+    options.get_option_chain_range = AsyncMock(return_value=OptionChainRange(
+        underlying_symbol="SPY", provider="schwab", from_date=expiry, to_date=expiry,
+        expirations=[ExpiryChain(
+            underlying_symbol="SPY", expiry=expiry, provider="schwab",
+            options=[], dte=28, option_root="SPY",
+        )],
+    ))
+    options.get_option_expirations = AsyncMock(return_value=[
+        ExpirationEntry(expiry=expiry, dte=28, option_root="SPY"),
+    ])
+    range_url = "/options/SPY/chains?from=2027-01-15&to=2027-01-15&min_strike=550&max_strike=600&provider=schwab"
+    listing_url = "/options/SPY/expirations?from=2027-01-15&to=2027-01-15&provider=schwab"
+    for url in (range_url, listing_url):
+        assert client.get(url).headers["x-fastapi-cache"] == "MISS"
+        assert client.get(url).headers["x-fastapi-cache"] == "HIT"
+    assert options.get_option_chain_range.await_count == 1
+    assert options.get_option_expirations.await_count == 1
+    assert client.get("/options/SPY/chain?expiry=2027-01-15&provider=schwab").headers["x-fastapi-cache"] == "MISS"
+    assert options.get_option_chain.await_count == 1
+    assert {key.split(":")[2] for key in cache_redis.entries} == {"chain", "chains", "expirations"}
+
+
+def test_single_chain_cache_does_not_serve_range_and_keeps_ttl(route_client, cache_redis):
+    client, options, _ = route_client
+    expiry = date(2027, 1, 15)
+    options.get_option_chain_range = AsyncMock(return_value=OptionChainRange(
+        underlying_symbol="SPY", provider="schwab", from_date=expiry, to_date=expiry,
+        expirations=[ExpiryChain(
+            underlying_symbol="SPY", expiry=expiry, provider="schwab",
+            options=[], dte=28, option_root="SPY",
+        )],
+    ))
+    single_url = "/options/SPY/chain?expiry=2027-01-15&provider=schwab"
+    assert client.get(single_url).headers["x-fastapi-cache"] == "MISS"
+    single_key = next(iter(cache_redis.entries))
+    single_value = cache_redis.entries[single_key]
+    single_ttl = cache_redis.ttls[single_key]
+
+    range_url = "/options/SPY/chains?from=2027-01-15&to=2027-01-15&min_strike=550&max_strike=600&provider=schwab"
+    assert client.get(range_url).headers["x-fastapi-cache"] == "MISS"
+    assert options.get_option_chain_range.await_count == 1
+    assert cache_redis.entries[single_key] == single_value
+    assert cache_redis.ttls[single_key] == single_ttl
+
+
+def test_range_and_single_csv_caches_are_isolated(route_client, cache_redis):
+    client, options, _ = route_client
+    expiry = date(2027, 1, 15)
+    quote = OptionQuote(
+        symbol="SPX   270115C07215000", underlying_symbol="I:SPX",
+        strike=Decimal(7215), expiry=expiry, type="call", price=Decimal(12),
+        provider="schwab", option_root="SPX",
+    )
+    options.get_option_chain.return_value = OptionChain(
+        underlying_symbol="I:SPX", expiry=expiry, options=[quote], provider="schwab",
+    )
+    options.get_option_chain_range = AsyncMock(return_value=OptionChainRange(
+        underlying_symbol="I:SPX", provider="schwab", from_date=expiry, to_date=expiry,
+        expirations=[ExpiryChain(
+            underlying_symbol="I:SPX", expiry=expiry, provider="schwab",
+            options=[quote], dte=28, option_root="SPX",
+        )],
+    ))
+    range_csv = client.get(
+        "/options/I:SPX/chains?from=2027-01-15&to=2027-01-15"
+        "&min_strike=7200&max_strike=7250&provider=schwab&format=csv"
+    )
+    assert range_csv.status_code == 200 and range_csv.headers["x-fastapi-cache"] == "MISS"
+    range_columns = set(csv.DictReader(range_csv.text.splitlines()).fieldnames or ())
+    assert {"dte", "expiration_type", "status"} <= range_columns
+
+    single_csv = client.get(
+        "/options/I:SPX/chain?expiry=2027-01-15"
+        "&min_strike=7200&max_strike=7250&provider=schwab&format=csv"
+    )
+    assert single_csv.status_code == 200 and single_csv.headers["x-fastapi-cache"] == "MISS"
+    assert options.get_option_chain.await_count == 1
+    single_columns = set(csv.DictReader(single_csv.text.splitlines()).fieldnames or ())
+    assert not ({"dte", "expiration_type", "status"} & single_columns)
+    assert {key.split(":")[2] for key in cache_redis.entries} == {"chain", "chains"}
+
+
+def test_partial_range_opt_in_is_not_cached(route_client, cache_redis):
+    client, options, _ = route_client
+    expiry = date(2027, 1, 15)
+    options.get_option_chain_range = AsyncMock(return_value=OptionChainRange(
+        underlying_symbol="SPY", provider="schwab", from_date=expiry, to_date=expiry,
+        partial=True, expirations=[],
+    ))
+    for fmt in ("json", "csv"):
+        options.get_option_chain_range.reset_mock()
+        url = (
+            "/options/SPY/chains?dte_max=60&min_strike=550&max_strike=600"
+            f"&provider=schwab&allow_partial=true&format={fmt}"
+        )
+        for _ in range(2):
+            result = client.get(url)
+            assert result.status_code == 200
+            if fmt == "json":
+                assert result.json()["data"]["partial"] is True
+            assert result.headers["cache-control"] == "no-store"
+        assert options.get_option_chain_range.await_count == 2
+        assert not cache_redis.entries
+
+
+def test_allow_partial_synonyms_and_datetime_from_share_behavior(route_client, cache_redis):
+    client, options, _ = route_client
+    expiry = date(2027, 1, 15)
+    options.get_option_chain_range = AsyncMock(return_value=OptionChainRange(
+        underlying_symbol="SPY", provider="schwab", from_date=expiry, to_date=expiry,
+        expirations=[],
+    ))
+    base = "/options/SPY/chains?from=2027-01-15&to=2027-01-15&min_strike=550&max_strike=600&provider=schwab"
+    assert client.get(f"{base}&allow_partial=true").headers["x-fastapi-cache"] == "MISS"
+    assert client.get(f"{base}&allow_partial=1").headers["x-fastapi-cache"] == "HIT"
+    assert options.get_option_chain_range.await_count == 1
+    dt_url = "/options/SPY/chains?from=2027-01-15T00:00:00Z&to=2027-01-15&min_strike=550&max_strike=600&provider=schwab"
+    assert client.get(dt_url).status_code == 200
+    assert client.get(dt_url, headers={"Cache-Control": "no-store"}).status_code == 200
+
+
+def test_dte_key_rollover_and_partial_partition(route_client, cache_redis, monkeypatch):
+    client, options, _ = route_client
+    options.get_option_chain_range = AsyncMock(return_value=OptionChainRange(
+        underlying_symbol="SPY", provider="schwab", from_date=date(2027, 1, 17),
+        to_date=date(2027, 2, 16), expirations=[],
+    ))
+
+    class FrozenDatetime(datetime):
+        now_at = datetime(2026, 12, 18, 23, 59, tzinfo=option_windows.ET)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.now_at.astimezone(tz or UTC)
+
+    monkeypatch.setattr(option_windows, "datetime", FrozenDatetime)
+    url = "/options/SPY/chains?dte_min=30&dte_max=60&min_strike=550&max_strike=600&provider=Schwab"
+    assert client.get(url).headers["x-fastapi-cache"] == "MISS"
+    assert client.get(url).headers["x-fastapi-cache"] == "HIT"
+    assert client.get(f"{url}&allow_partial=true").headers["x-fastapi-cache"] == "MISS"
+    assert options.get_option_chain_range.await_count == 2
+    keys = list(cache_redis.entries)
+    assert all("dte_" not in key for key in keys)
+    assert any("allow_partial=false" in key for key in keys)
+    assert any("allow_partial=true" in key for key in keys)
+    assert all("from=2027-01-17" in key and "to=2027-02-16" in key for key in keys)
+    FrozenDatetime.now_at = datetime(2026, 12, 19, 0, tzinfo=option_windows.ET)
+    assert client.get(url).headers["x-fastapi-cache"] == "MISS"
+    assert options.get_option_chain_range.await_count == 3
+
+
+def test_absolute_start_revalidated_before_cache_lookup(route_client, cache_redis, monkeypatch):
+    client, options, _ = route_client
+    options.get_option_expirations = AsyncMock(return_value=[])
+
+    class FrozenDatetime(datetime):
+        now_at = datetime(2026, 12, 18, 23, 59, tzinfo=option_windows.ET)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.now_at.astimezone(tz or UTC)
+
+    monkeypatch.setattr(option_windows, "datetime", FrozenDatetime)
+    url = "/options/SPY/expirations?from=2026-12-18&to=2026-12-20&provider=schwab"
+    assert client.get(url).headers["x-fastapi-cache"] == "MISS"
+    assert client.get(url).headers["x-fastapi-cache"] == "HIT"
+    FrozenDatetime.now_at = datetime(2026, 12, 19, 0, tzinfo=option_windows.ET)
+    with pytest.raises(DataValidationError, match="past"):
+        client.get(url)
+    assert options.get_option_expirations.await_count == 1
+
+
+def test_expiration_ttl_zero_bypasses_cache(route_client, cache_redis):
+    client, options, _ = route_client
+    options.get_option_expirations = AsyncMock(return_value=[])
+    response_cache.policy.values.option_expirations_seconds = 0
+    for _ in range(2):
+        result = client.get("/options/SPY/expirations?dte_max=30&provider=schwab")
+        assert result.status_code == 200 and result.headers["cache-control"] == "no-store"
+    assert options.get_option_expirations.await_count == 2
+    assert not cache_redis.entries
+
+
 def test_bypass_headers(route_client):
     client, options, _ = route_client
     url = "/options/AAPL/chain?provider=schwab"
@@ -544,6 +793,18 @@ def test_zero_policy_no_write_and_no_store_header(route_client, cache_redis):
         )
     assert options.get_option_chain.await_count == 2
     assert not cache_redis.entries
+
+
+async def test_option_expiration_policy_runtime_edit(policy, tmp_path):
+    repository = SettingsRepository(str(tmp_path / "keys.db"))
+    set_admin_runtime(settings_repository=repository)
+    try:
+        assert policy.values.option_expirations_seconds == settings.CACHE_TTL_OPTION_EXPIRATIONS_SECONDS
+        updated = await policy.update(response_cache.CachePolicyUpdate(option_expirations_seconds=0))
+        assert updated.option_expirations_seconds == 0
+        assert await repository.get("cache_ttl_option_expirations_seconds") == "0"
+    finally:
+        set_admin_runtime()
 
 
 def test_fail_open_cooldown_and_recovery(

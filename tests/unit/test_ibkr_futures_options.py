@@ -10,7 +10,11 @@ import pytest
 from ib_async import ContractDetails, Future, FuturesOption, Ticker
 
 from app.providers.ibkr import IBKRProvider
-from app.utils.errors import CapabilityNotSupportedError, DataValidationError, ProviderConnectionError
+from app.utils.errors import (
+    CapabilityNotSupportedError,
+    DataValidationError,
+    ProviderConnectionError,
+)
 
 FOPS = json.loads((Path(__file__).parents[1] / "fixtures/ibkrweb/futures_option_secdef.json").read_text())
 

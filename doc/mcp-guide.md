@@ -30,8 +30,9 @@ The MCP server currently exposes the following tools to clients:
 
 - `get_last_price`: Retrieve the latest price for a given ticker symbol.
 - `get_historical_prices`: Fetch historical price data (candles). Intervals: `1m`, `5m`, `15m`, `1h`, `4h`, `1d`, `1w` at every provider; missing intervals are derived from smaller bars (`source_interval` marks them; `4h` buckets are clock-aligned in New York, weeks are ISO weeks, provider lookback and bar limits apply to the source bars).
-- `get_option_chain`: Retrieve the available options chain (strikes and expirations) for a symbol.
-- `get_option_quote`: Get a real-time quote for a specific option contract.
+- `get_option_chain`: Retrieve all option contracts for a single expiry. Contracts include `option_root` when known: a Schwab `I:SPX` chain can contain both `SPX` and `SPXW` at the same strike and right, so do not key by `(type, strike)` alone.
+- `get_option_quote`: Get a real-time quote for a specific option contract, including its `option_root` when known. A quote for `SPXW  270115C07215000` retains `SPXW`, not the same-strike `SPX` contract.
+- `get_option_chains` / `get_option_expirations`: every expiry/root in a bounded ET calendar-day window (`from`/`to` or `dte_min`/`dte_max`). Chain ranges require both strike bounds and are limited to 40 entries and 2,000 selected contracts (an error rather than a truncated result). `expiration_type` is `unknown` unless a provider hint verifies the series. One failed expiry fails the request unless `allow_partial=true`. Futures range/listing returns 501. Same data and validation as the HTTP routes; `get_option_chain`, `get_option_chains`, and `get_option_expirations` keep permanently isolated cache entries (`channel=mcp`) with no cross-mode reuse.
 - `get_company_profile`: Fetch fundamental profile information for a company.
 - `search_companies`: Search for companies by name or ticker.
 - `get_company_news`: Retrieve the latest news articles related to a company.

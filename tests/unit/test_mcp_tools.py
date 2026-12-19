@@ -77,6 +77,35 @@ async def test_tool_get_option_chain():
         result = await _tool_get_option_chain({"symbol": "AAPL", "expiry": "2024-01-19"})
         assert "AAPL" in result["content"][0]["text"]
 
+
+@pytest.mark.asyncio
+async def test_tool_multi_root_chain_and_quote():
+    option = OptionQuote(
+        symbol="SPXW  270115C07215000", underlying_symbol="I:SPX",
+        strike=Decimal(7215), expiry=date(2027, 1, 15), type="call",
+        price=Decimal(12), provider="schwab", option_root="SPXW",
+    )
+    standard = option.model_copy(update={
+        "symbol": "SPX   270115C07215000", "option_root": "SPX",
+    })
+    with patch("app.api.mcp._options_service") as factory:
+        service = MagicMock()
+        service.get_option_chain = AsyncMock(return_value=OptionChain(
+            underlying_symbol="I:SPX", expiry=option.expiry,
+            options=[standard, option], provider="schwab",
+        ))
+        service.get_option_quote = AsyncMock(return_value=option)
+        factory.return_value = service
+        chain = await _tool_get_option_chain({
+            "symbol": "I:SPX", "expiry": "2027-01-15", "provider": "schwab",
+        })
+        quote = await _tool_get_option_quote({
+            "symbol": "I:SPX", "option_id": option.symbol, "provider": "schwab",
+        })
+    assert '"option_root": "SPXW"' in chain["content"][0]["text"]
+    assert '"option_root": "SPX"' in chain["content"][0]["text"]
+    assert '"option_root": "SPXW"' in quote["content"][0]["text"]
+
 @pytest.mark.asyncio
 async def test_tool_get_option_quote():
     with patch("app.api.mcp._options_service") as mock_service_factory:
@@ -290,3 +319,21 @@ async def test_mcp_not_entitled_error_code_through_tool_call():
         )
     assert response["error"]["code"] == -32000
     assert response["error"]["data"]["app_code"] == "PROVIDER_NOT_ENTITLED"
+
+
+@pytest.mark.asyncio
+async def test_mcp_option_range_rejects_invalid_provider_and_market_data_type():
+    from app.api.mcp import _tool_get_option_chains, _tool_get_option_expirations
+    from app.utils.errors import DataValidationError
+
+    base = {"symbol": "SPY", "dte_max": 30, "min_strike": 550, "max_strike": 600}
+    for bad_mdt in ("abc", True, [1]):
+        with pytest.raises(DataValidationError, match="market_data_type"):
+            await _tool_get_option_chains({**base, "market_data_type": bad_mdt})
+    for bad_provider in (["schwab"], 123):
+        with pytest.raises(DataValidationError, match="provider"):
+            await _tool_get_option_chains({**base, "provider": bad_provider})
+        with pytest.raises(DataValidationError, match="provider"):
+            await _tool_get_option_expirations(
+                {"symbol": "SPY", "dte_max": 30, "provider": bad_provider}
+            )

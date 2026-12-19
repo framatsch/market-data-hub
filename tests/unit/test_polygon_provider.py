@@ -20,6 +20,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.models.options import ExpirationInfo
 from app.models.price import PriceBar
 from app.providers.polygon import PolygonProvider
 from app.utils.errors import DataNotFoundError
@@ -216,6 +217,178 @@ async def test_get_option_chain(polygon_provider):
     assert chain.underlying_symbol == "AAPL"
     assert len(chain.options) == 1
     assert chain.options[0].symbol == "O:AAPL240119C00150000"
+    assert chain.options[0].option_root == "AAPL"
+
+
+@pytest.mark.asyncio
+async def test_get_option_quote_occ_root(polygon_provider):
+    response = MagicMock()
+    response.status_code = 200
+    response.json.return_value = {
+        "results": {
+            "ticker": "O:SPXW270115C07215000",
+            "details": {"strike_price": 7215, "expiration_date": "2027-01-15", "contract_type": "call"},
+        }
+    }
+    polygon_provider._client.get.return_value = response
+    quote = await polygon_provider.get_option_quote("SPX", "O:SPXW270115C07215000")
+    assert quote.option_root == "SPXW"
+
+
+def _option_page(results, next_url=None, status=200):
+    response = MagicMock()
+    response.status_code = status
+    response.json.return_value = {"results": results, "next_url": next_url}
+    return response
+
+
+def _contract(root, expiry, right, strike):
+    side = "C" if right == "call" else "P"
+    return {"ticker": f"O:{root}{expiry[2:4]}{expiry[5:7]}{expiry[8:10]}{side}{int(strike * 1000):08d}",
+            "expiration_date": expiry, "contract_type": right, "strike_price": strike}
+
+
+@pytest.mark.asyncio
+async def test_range_reference_and_snapshot_pages_preserve_distinct_roots(polygon_provider):
+    reference = [
+        _contract("SPX", "2027-01-15", "call", 7215),
+        _contract("SPXW", "2027-01-15", "call", 7215),
+        _contract("SPXW", "2027-01-22", "put", 7215),
+    ]
+    ref_next = "https://api.polygon.io/v3/reference/options/contracts?page=2"
+    snap_next = "https://api.polygon.io/v3/snapshot/options/I:SPX?page=2"
+
+    def handle(url, params):
+        if "reference/options/contracts" in url:
+            assert params.get("underlying_ticker", "SPX") == "SPX"
+            return _option_page(reference[2:]) if url == ref_next else _option_page(reference[:2], ref_next)
+        if "snapshot/options" in url:
+            assert "/v3/snapshot/options/I:SPX" in url
+            selected = reference[2:] if url == snap_next else reference[:2]
+            rows = [{"details": {
+                "ticker": item["ticker"],
+                "expiration_date": item["expiration_date"],
+                "contract_type": item["contract_type"], "strike_price": item["strike_price"],
+            }, "day": {"close": 12}, "open_interest": 0 if i == 0 else None}
+                    for i, item in enumerate(selected)]
+            return _option_page(rows) if url == snap_next else _option_page(rows, snap_next)
+        raise AssertionError(url)
+
+    polygon_provider._client.get.side_effect = handle
+    start, end = date(2027, 1, 15), date(2027, 1, 22)
+    expirations = await polygon_provider.get_option_expirations("SPX", start, end, sec_type="index")
+    assert [(entry.expiry, entry.option_root) for entry in expirations] == [
+        (start, "SPX"), (start, "SPXW"), (end, "SPXW"),
+    ]
+    result = await polygon_provider.get_option_chains(
+        "SPX", start, end, Decimal(7200), Decimal(7300),
+        sec_type="index", expirations=expirations,
+    )
+    assert [entry.chain.options[0].option_root for entry in result] == ["SPX", "SPXW", "SPXW"]
+    assert result[0].chain.options[0].open_interest == 0
+    assert result[1].chain.options[0].open_interest is None
+    calls = [call.args[0] for call in polygon_provider._client.get.call_args_list]
+    assert ref_next in calls and snap_next in calls
+
+
+@pytest.mark.asyncio
+async def test_single_chain_follows_polygon_next_url(polygon_provider):
+    first_reference = _contract("AAPL", "2027-01-15", "call", 150)
+    second_reference = _contract("AAPL", "2027-01-15", "put", 150)
+    first = {"ticker": first_reference["ticker"], "details": first_reference}
+    second = {"ticker": second_reference["ticker"], "details": second_reference}
+    next_url = "https://api.polygon.io/v3/snapshot/options/AAPL?page=2"
+    polygon_provider._client.get.side_effect = lambda url, params: (
+        _option_page([second]) if url == next_url else _option_page([first], next_url)
+    )
+    chain = await polygon_provider.get_option_chain("AAPL", date(2027, 1, 15))
+    assert [option.option_root for option in chain.options] == ["AAPL", "AAPL"]
+    assert [option.type for option in chain.options] == ["call", "put"]
+
+
+@pytest.mark.asyncio
+async def test_polygon_empty_next_url_and_digit_leading_root(polygon_provider):
+    contract = _contract("2SPY", "2027-02-19", "call", 550)
+    polygon_provider._client.get.return_value = _option_page([contract], next_url="")
+    listing = await polygon_provider.get_option_expirations(
+        "SPY", date(2027, 2, 19), date(2027, 2, 19)
+    )
+    assert [(item.expiry, item.option_root) for item in listing] == [(date(2027, 2, 19), "2SPY")]
+    assert polygon_provider._client.get.await_count == 1
+    snapshot_row = {
+        "details": contract,
+        "day": {"close": 9.5},
+        "open_interest": None,
+    }
+    polygon_provider._client.get.side_effect = [
+        _option_page([contract], next_url=""),
+        _option_page([snapshot_row], next_url=""),
+    ]
+    results = await polygon_provider.get_option_chains(
+        "SPY", date(2027, 2, 19), date(2027, 2, 19), Decimal(540), Decimal(560),
+        expirations=listing,
+    )
+    assert results[0].chain.options[0].option_root == "2SPY"
+    assert results[0].chain.options[0].price == Decimal("9.5")
+
+
+@pytest.mark.asyncio
+async def test_polygon_range_reference_and_snapshot_403(polygon_provider):
+    from app.utils.errors import ProviderNotEntitledError
+
+    start = end = date(2027, 1, 15)
+    polygon_provider._client.get.return_value = _option_page([], status=403)
+    with pytest.raises(ProviderNotEntitledError):
+        await polygon_provider.get_option_expirations("SPY", start, end)
+    reference = _contract("SPY", "2027-01-15", "put", 600)
+    polygon_provider._client.get.side_effect = lambda url, params: (
+        _option_page([reference]) if "reference" in url else _option_page([], status=403)
+    )
+    with pytest.raises(ProviderNotEntitledError):
+        await polygon_provider.get_option_chains(
+            "SPY", start, end, Decimal(550), Decimal(650),
+            expirations=[ExpirationInfo(expiry=start, option_root="SPY")],
+        )
+
+
+@pytest.mark.asyncio
+async def test_polygon_range_budget_before_snapshot_and_empty_match(polygon_provider, monkeypatch):
+    from app.config import settings
+    from app.utils.errors import DataValidationError
+
+    expiry = date(2027, 1, 15)
+    reference = [_contract("SPY", "2027-01-15", "put", strike) for strike in (600, 605)]
+    polygon_provider._client.get.side_effect = lambda url, params: _option_page(reference)
+    listing = [ExpirationInfo(expiry=expiry, option_root="SPY")]
+    monkeypatch.setattr(settings, "OPTION_RANGE_MAX_CONTRACTS", 1)
+    with pytest.raises(DataValidationError) as error:
+        await polygon_provider.get_option_chains(
+            "SPY", expiry, expiry, Decimal(590), Decimal(610), right="put", expirations=listing,
+        )
+    assert error.value.details == {"contracts": 2, "limit": 1}
+    assert all("reference" in call.args[0] for call in polygon_provider._client.get.call_args_list)
+    polygon_provider._client.get.reset_mock()
+    empty = await polygon_provider.get_option_chains(
+        "SPY", expiry, expiry, Decimal(1000), Decimal(1100), right="put", expirations=listing,
+    )
+    assert empty[0].chain.options == [] and empty[0].error is None
+    assert all("reference" in call.args[0] for call in polygon_provider._client.get.call_args_list)
+
+
+@pytest.mark.asyncio
+async def test_polygon_range_missing_snapshot_is_expiry_failure(polygon_provider):
+    from app.utils.errors import ProviderTimeoutError
+
+    expiry = date(2027, 1, 15)
+    reference = _contract("SPY", "2027-01-15", "put", 600)
+    polygon_provider._client.get.side_effect = lambda url, params: (
+        _option_page([reference]) if "reference" in url else _option_page([])
+    )
+    results = await polygon_provider.get_option_chains(
+        "SPY", expiry, expiry, Decimal(550), Decimal(650),
+        expirations=[ExpirationInfo(expiry=expiry, option_root="SPY")],
+    )
+    assert isinstance(results[0].error, ProviderTimeoutError)
 
 @pytest.mark.asyncio
 async def test_polygon_filter_rth(polygon_provider):

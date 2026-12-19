@@ -7,7 +7,8 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from functools import wraps
 from typing import Annotated, Any, Literal, ParamSpec, TypeVar
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
@@ -48,6 +49,7 @@ from app.models.earnings import earnings_today
 from app.observability.metrics import register_cache_miss
 from app.observability.telemetry import current_telemetry, span
 from app.providers.registry import registry
+from app.services.option_windows import resolve_option_window, validate_range_strikes
 from app.utils.intervals import normalize_interval
 from app.utils.symbols import ParsedSymbol, parse_symbol
 
@@ -81,7 +83,8 @@ _PATTERNS = {
 # Scopes that also own keys under another prefix (company earnings sit beside the
 # company profile keys but must not be cleared with them).
 _EXTRA_PATTERNS: dict[str, tuple[str, ...]] = {
-    "earnings": ("mdh:companies:earnings:*",)
+    "earnings": ("mdh:companies:earnings:*",),
+    "options_chain": ("mdh:options:chains:*", "mdh:options:expirations:*"),
 }
 _EARNINGS_ROUTES = frozenset(
     {"earnings:calendar", "earnings:next", "companies:earnings"}
@@ -91,6 +94,7 @@ _EARNINGS_ROUTES = frozenset(
 class CachePolicyValues(BaseModel):
     model_config = ConfigDict(extra="forbid")
     option_chain_seconds: Ttl
+    option_expirations_seconds: Ttl
     historical_closed_seconds: Ttl
     historical_open_bar_seconds: Ttl
     historical_intraday_seconds: Ttl
@@ -106,6 +110,7 @@ class CachePolicyValues(BaseModel):
 class CachePolicyUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     option_chain_seconds: Ttl | None = None
+    option_expirations_seconds: Ttl | None = None
     historical_closed_seconds: Ttl | None = None
     historical_open_bar_seconds: Ttl | None = None
     historical_intraday_seconds: Ttl | None = None
@@ -128,6 +133,7 @@ class CachePolicyUpdate(BaseModel):
 def policy_defaults() -> CachePolicyValues:
     return CachePolicyValues(
         option_chain_seconds=settings.CACHE_TTL_OPTION_CHAIN_SECONDS,
+        option_expirations_seconds=settings.CACHE_TTL_OPTION_EXPIRATIONS_SECONDS,
         historical_closed_seconds=settings.CACHE_TTL_HISTORICAL_CLOSED_SECONDS,
         historical_open_bar_seconds=settings.CACHE_TTL_HISTORICAL_OPEN_BAR_SECONDS,
         historical_intraday_seconds=settings.CACHE_TTL_HISTORICAL_INTRADAY_SECONDS,
@@ -244,8 +250,15 @@ class CachePolicy:
             "yes",
             "on",
         }
-        if route in {"options:chain", "/options/{symbol}/chain"}:
+        midnight_cap = route in {
+            "options:chains", "options:expirations",
+            "/options/{symbol}/chains", "/options/{symbol}/expirations",
+        }
+        if route in {"options:chain", "/options/{symbol}/chain",
+                     "options:chains", "/options/{symbol}/chains"}:
             ttl = values.option_chain_seconds
+        elif route in {"options:expirations", "/options/{symbol}/expirations"}:
+            ttl = values.option_expirations_seconds
         elif route in {"prices:history", "/prices/{symbol}/history"}:
             interval = normalize_interval(params.get("interval", "1d"))
             try:
@@ -284,7 +297,11 @@ class CachePolicy:
             and market_state(now, extended) == "settled"
         ):
             until_open = int((as_utc(next_open(now, extended)) - now).total_seconds())
-            return min(until_open, values.historical_closed_seconds)
+            ttl = min(until_open, values.historical_closed_seconds)
+        if midnight_cap:
+            tomorrow = now.astimezone(ET).date() + timedelta(days=1)
+            midnight = datetime.combine(tomorrow, datetime.min.time(), ET)
+            ttl = min(ttl, max(0, int((as_utc(midnight) - now).total_seconds())))
         return ttl
 
 
@@ -363,6 +380,13 @@ def _compose_key(
     }
     if symbol is not None and symbol.sec_type == "etf":
         params["sec_type"] = "etf"
+    if route_key in {"options:chains", "options:expirations"}:
+        params["format"] = params.get("format", "json")
+        if route_key == "options:chains":
+            raw_partial = str(params.get("allow_partial", "false")).strip().lower()
+            params["allow_partial"] = (
+                "true" if raw_partial in {"true", "1", "yes", "on"} else "false"
+            )
     if route_key == "options:chain" and "trading_class" in params:
         if symbol is not None and symbol.sec_type == "future":
             params["trading_class"] = params["trading_class"].upper()
@@ -389,6 +413,8 @@ def _compose_key(
     if "provider" not in params:
         default = {
             "options:chain": registry.default_options_provider,
+            "options:chains": registry.default_options_provider,
+            "options:expirations": registry.default_options_provider,
             "prices:history": registry.default_price_provider,
             "market-status": registry.default_price_provider,
             "companies:profile": registry.default_company_provider,
@@ -428,6 +454,41 @@ async def mdh_key_builder(
         for name, value in request.query_params.items()
         if name in declared and value != ""
     }
+    if path in {"options:chains", "options:expirations"}:
+        bound = kwargs if isinstance(kwargs, dict) else {}
+        try:
+            window = resolve_option_window(
+                bound["from_date"] if "from_date" in bound else (
+                    date.fromisoformat(params["from"]) if "from" in params else None
+                ),
+                bound["to_date"] if "to_date" in bound else (
+                    date.fromisoformat(params["to"]) if "to" in params else None
+                ),
+                bound["dte_min"] if "dte_min" in bound else (
+                    int(params["dte_min"]) if "dte_min" in params else None
+                ),
+                bound["dte_max"] if "dte_max" in bound else (
+                    int(params["dte_max"]) if "dte_max" in params else None
+                ),
+            )
+            if path == "options:chains":
+                validate_range_strikes(
+                    bound["min_strike"] if "min_strike" in bound else (
+                        Decimal(params["min_strike"]) if "min_strike" in params else None
+                    ),
+                    bound["max_strike"] if "max_strike" in bound else (
+                        Decimal(params["max_strike"]) if "max_strike" in params else None
+                    ),
+                )
+                if isinstance(bound.get("allow_partial"), bool):
+                    params["allow_partial"] = "true" if bound["allow_partial"] else "false"
+        except (ValueError, InvalidOperation, OverflowError) as exc:
+            from app.utils.errors import DataValidationError
+
+            raise DataValidationError("Invalid option range query") from exc
+        params["from"], params["to"] = window.start.isoformat(), window.end.isoformat()
+        params.pop("dte_min", None)
+        params.pop("dte_max", None)
     raw_symbol = request.path_params.get("symbol")
     # A malformed symbol raises DataValidationError, so nothing is cached for it.
     symbol = (
@@ -522,7 +583,7 @@ def cache(
                         result, request if isinstance(request, Request) else None
                     )
                 injected = kwargs.get("__fastapi_cache_response")
-                if response_meta.current().stale:
+                if response_meta.current().stale or response_meta.current().skip_cache:
                     _mark_cache_bypass()
                     if isinstance(injected, Response):
                         injected.headers["Cache-Control"] = "no-store"
@@ -614,6 +675,10 @@ async def _cached_call(
                 "MCP cache read failed (%s); serving live data", type(exc).__name__
             )
     result = await loader()
+    state = response_meta.current_or_none()
+    if state is not None and state.skip_cache:
+        _mark_cache_bypass()
+        return result
     try:
         await backend.set(key, MdhJsonCoder.encode(result))
     except Exception as exc:
@@ -679,7 +744,7 @@ class FailOpenRedisBackend(RedisBackend):
         route, params = _key_parts(key)
         ttl = policy.resolve(route, params, datetime.now(UTC), expire or 300)
         state = response_meta.current_or_none()
-        if state is not None and state.stale:
+        if state is not None and (state.stale or state.skip_cache):
             ttl = 0  # stale answers are never cached
         request = _request.get()
         if request is not None:

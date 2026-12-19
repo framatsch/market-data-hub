@@ -115,6 +115,44 @@ def test_get_option_chain(client, mock_options_service):
     assert response.json()["data"]["underlying_contract"] is None
 
 
+def test_index_chain_multi_root_json_csv_and_quote(client, mock_options_service):
+    expiry = date(2027, 1, 15)
+    options = [
+        OptionQuote(
+            symbol=f"{root:<6}270115C07215000", underlying_symbol="I:SPX",
+            strike=Decimal(7215), expiry=expiry, type="call", price=Decimal(12),
+            provider="schwab", option_root=root,
+        )
+        for root in ("SPX", "SPXW")
+    ]
+    mock_options_service.get_option_chain = AsyncMock(return_value=OptionChain(
+        underlying_symbol="I:SPX", expiry=expiry, options=options, provider="schwab",
+    ))
+    path = "/options/I:SPX/chain?expiry=2027-01-15&provider=schwab"
+    response = client.get(path)
+    assert response.status_code == 200
+    assert [o["option_root"] for o in response.json()["data"]["options"]] == ["SPX", "SPXW"]
+    response = client.get(f"{path}&format=csv")
+    assert response.status_code == 200
+    rows = list(csv.DictReader(response.text.splitlines()))
+    assert [row["option_root"] for row in rows] == ["SPX", "SPXW"]
+    assert "options" not in rows[0]
+    mock_options_service.get_option_quote = AsyncMock(return_value=options[1])
+    quote = client.get("/options/I:SPX/quote/SPXW%20%20270115C07215000?provider=schwab")
+    assert quote.status_code == 200
+    assert quote.json()["data"]["option_root"] == "SPXW"
+
+
+def test_empty_non_futures_chain_csv(client, mock_options_service):
+    mock_options_service.get_option_chain = AsyncMock(return_value=OptionChain(
+        underlying_symbol="AAPL", expiry=date(2027, 1, 15), options=[], provider="schwab",
+    ))
+    response = client.get("/options/AAPL/chain?expiry=2027-01-15&format=csv")
+    assert response.status_code == 200
+    assert response.text == ""
+    assert response.headers["content-type"].startswith("text/csv")
+
+
 def test_futures_option_chain_metadata_and_csv(client, mock_options_service):
     expiry = date(2026, 12, 18)
     options = [
@@ -124,10 +162,10 @@ def test_futures_option_chain_metadata_and_csv(client, mock_options_service):
         )
         for side in ("call", "put")
     ]
-    metadata = dict(
-        underlying_contract="ESZ6", underlying_price="7245.50", multiplier="50",
-        trading_class="ES", exchange="CME",
-    )
+    metadata = {
+        "underlying_contract": "ESZ6", "underlying_price": "7245.50", "multiplier": "50",
+        "trading_class": "ES", "exchange": "CME",
+    }
     mock_options_service.get_option_chain = AsyncMock(return_value=OptionChain(
         underlying_symbol="F:ES", expiry=expiry, options=options, provider="ibkrweb", **metadata,
     ))

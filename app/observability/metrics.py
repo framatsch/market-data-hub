@@ -91,6 +91,20 @@ PROVIDER_RATE_LIMITS = Counter(
     registry=REGISTRY,
 )
 
+OPTION_RANGE_EXPIRATIONS = Histogram(
+    "mdh_option_range_expirations",
+    "Number of listed expiry/root entries in a range-chain request.",
+    ("provider",),
+    buckets=(0, 1, 2, 5, 10, 20, 40, 80),
+    registry=REGISTRY,
+)
+OPTION_RANGE_EXPIRY_FAILURES = Counter(
+    "mdh_option_range_expiry_failures_total",
+    "Expiry/root failures returned by option-range providers.",
+    ("provider", "code"),
+    registry=REGISTRY,
+)
+
 
 HISTORY_STORE_RESULTS = frozenset(
     {

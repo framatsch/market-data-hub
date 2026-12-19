@@ -150,7 +150,8 @@ describe('Financial Datasets news capability', () => {
 
 describe('Earnings cache policy', () => {
   const policy = {
-    option_chain_seconds: 900, historical_closed_seconds: 604800, historical_open_bar_seconds: 300,
+    option_chain_seconds: 900, option_expirations_seconds: 3600,
+    historical_closed_seconds: 604800, historical_open_bar_seconds: 300,
     historical_intraday_seconds: 300, company_profile_seconds: 86400, company_search_seconds: 3600,
     company_news_seconds: 600, market_status_seconds: 60, volatility_seconds: 900,
     earnings_seconds: 21600, extend_when_market_closed: true,
@@ -180,6 +181,26 @@ describe('Earnings cache policy', () => {
     await user.click(screen.getByRole('button', { name: 'Clear cache…' }));
     await user.click(await screen.findByRole('combobox', { name: 'Scope' }));
     expect(screen.getByRole('option', { name: 'Earnings' })).toBeTruthy();
+  });
+
+  it('edits the option expirations TTL and shows the combined scope label', async () => {
+    state.routes['/api/admin/cache'] = {
+      state: 'connected', redis_url: 'redis://redis:6379/0', policy, defaults: policy,
+      market: { state: 'settled', next_open: '2026-11-18T14:30:00Z' }, memory: null,
+      key_counts: { options_chain: 4, earnings: 0 },
+    };
+    state.routes['/api/admin/providers'] = [];
+    state.routes['PUT /api/admin/cache/policy'] = {};
+    const user = userEvent.setup();
+    renderWithProviders(<CacheCard />);
+    const field = await screen.findByLabelText('Option expirations');
+    expect((field as HTMLInputElement).value).toBe('3600');
+    expect(screen.getByText(/Option chains & expirations 4/)).toBeTruthy();
+    await user.clear(field);
+    await user.type(field, '1800');
+    await user.click(screen.getByRole('button', { name: 'Save cache policy' }));
+    await waitFor(() => expect(lastCall('PUT', '/api/admin/cache/policy')).toBeTruthy());
+    expect(lastCall('PUT', '/api/admin/cache/policy')?.body?.option_expirations_seconds).toBe(1800);
   });
 });
 

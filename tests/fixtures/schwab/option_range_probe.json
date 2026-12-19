@@ -1,0 +1,347 @@
+{
+  "as_of_et": "2026-12-18",
+  "source": "Schwab marketdata/v1 read-only anonymized summaries",
+  "symbols": {
+    "$SPX": {
+      "expiration_status": 200,
+      "expirations": [
+        {
+          "expirationDate": "2026-12-18",
+          "expirationType": "S",
+          "optionRoots": "SPXW, SPX",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2026-12-21",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2026-12-22",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2026-12-23",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2026-12-24",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2026-12-28",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2026-12-29",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2026-12-30",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2026-12-31",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-04",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-05",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-06",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-07",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-08",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-11",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-12",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-13",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-14",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-15",
+          "expirationType": "S",
+          "optionRoots": "SPX, SPXW",
+          "settlementType": "B",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-19",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-20",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-21",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-22",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-25",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-26",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-29",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-02-01",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-02-05",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-02-12",
+          "expirationType": "W",
+          "optionRoots": "SPXW",
+          "settlementType": "P",
+          "standard": true
+        }
+      ],
+      "native_windows": [
+        {
+          "bytes": 439907,
+          "elapsed_ms": 613,
+          "from": "2026-12-18",
+          "status": 200,
+          "strike_count": 6,
+          "to": "2027-02-16"
+        },
+        {
+          "bytes": 147028,
+          "elapsed_ms": 361,
+          "from": "2027-01-17",
+          "status": 200,
+          "strike_count": 6,
+          "to": "2027-02-16"
+        }
+      ]
+    },
+    "SPY": {
+      "expiration_status": 200,
+      "expirations": [
+        {
+          "expirationDate": "2026-12-18",
+          "expirationType": "S",
+          "optionRoots": "SPY",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2026-12-21",
+          "expirationType": "W",
+          "optionRoots": "SPY",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2026-12-22",
+          "expirationType": "W",
+          "optionRoots": "SPY",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2026-12-23",
+          "expirationType": "W",
+          "optionRoots": "SPY",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2026-12-24",
+          "expirationType": "W",
+          "optionRoots": "SPY",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2026-12-28",
+          "expirationType": "W",
+          "optionRoots": "SPY",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2026-12-29",
+          "expirationType": "W",
+          "optionRoots": "SPY",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2026-12-30",
+          "expirationType": "W",
+          "optionRoots": "SPY",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2026-12-31",
+          "expirationType": "W",
+          "optionRoots": "SPY",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-08",
+          "expirationType": "W",
+          "optionRoots": "SPY",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-15",
+          "expirationType": "S",
+          "optionRoots": "SPY",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-22",
+          "expirationType": "W",
+          "optionRoots": "SPY",
+          "settlementType": "P",
+          "standard": true
+        },
+        {
+          "expirationDate": "2027-01-29",
+          "expirationType": "W",
+          "optionRoots": "SPY",
+          "settlementType": "P",
+          "standard": true
+        }
+      ],
+      "native_windows": [
+        {
+          "bytes": 187677,
+          "elapsed_ms": 413,
+          "from": "2026-12-18",
+          "status": 200,
+          "strike_count": 6,
+          "to": "2027-02-16"
+        },
+        {
+          "bytes": 29443,
+          "elapsed_ms": 417,
+          "from": "2027-01-17",
+          "status": 200,
+          "strike_count": 6,
+          "to": "2027-02-16"
+        }
+      ]
+    }
+  },
+  "window_end": "2027-02-16"
+}

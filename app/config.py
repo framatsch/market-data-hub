@@ -125,6 +125,11 @@ class Settings(BaseSettings):
     # Max seconds a call waits for a free pacer slot; 0 = reject immediately
     SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS: float = 2.0
     SCHWAB_ASYNCIO: bool = True  # True = async httpx client from schwab-py
+    OPTION_RANGE_MAX_EXPIRATIONS: int = Field(default=40, ge=1)
+    OPTION_RANGE_MAX_DAYS: int = Field(default=400, ge=1)
+    OPTION_RANGE_MAX_CONTRACTS: int = Field(default=2000, ge=1)
+    OPTION_RANGE_CONCURRENCY: int = Field(default=4, ge=1)
+    SCHWAB_OPTION_RANGE_CHUNK_DAYS: int = Field(default=14, ge=1)
     SCHWAB_ALERT_WEBHOOK_FORMAT: Literal["slack", "generic", "discord"] = "slack"
 
     # Admin Auth
@@ -155,6 +160,7 @@ class Settings(BaseSettings):
     REDIS_TIMEOUT_SECONDS: float = 1.0  # connect + socket timeout per Redis call
     # Initial TTLs; overridable at runtime via Admin UI (system_settings). 0 = do not cache.
     CACHE_TTL_OPTION_CHAIN_SECONDS: int = 900  # during US session
+    CACHE_TTL_OPTION_EXPIRATIONS_SECONDS: int = Field(default=3600, ge=0)
     CACHE_TTL_HISTORICAL_CLOSED_SECONDS: int = (
         604800  # range has only closed bars (7 d)
     )

@@ -42,7 +42,7 @@ from ib_async.objects import BarData, HistoricalNews
 from app.config import settings
 from app.models.company import CompanyProfile, CompanySummary
 from app.models.news import NewsArticle
-from app.models.options import OptionChain, OptionQuote
+from app.models.options import ExpirationInfo, ExpiryResult, OptionChain, OptionQuote
 from app.models.price import PriceBar, PriceQuote
 from app.models.volatility import (
     ImpliedVolatilityTenor,
@@ -83,11 +83,13 @@ from app.utils.errors import (
     DataValidationError,
     ProviderConnectionError,
     ProviderError,
+    ProviderNotAvailableError,
     ProviderNotEntitledError,
     ProviderTimeoutError,
     not_entitled,
 )
 from app.utils.logging import logger
+from app.utils.option_symbols import option_root
 from app.utils.symbols import canonical_symbol
 
 # Ensure event loop compatibility
@@ -156,6 +158,7 @@ class IBKRProvider(
     volatility_history_sec_types = frozenset({"stock", "etf", "index"})
     volatility_tenors = frozenset({30})
     option_underlying_sec_types = frozenset({"stock", "etf", "future"})
+    range_fetch_includes_listing = True
 
     def __init__(self) -> None:
         self.ib = _meter_ib(IB())
@@ -226,12 +229,15 @@ class IBKRProvider(
             return default
 
     async def _get_tickers_snapshot(
-        self, contracts: Sequence[Contract], skip_on_error: bool = True
+        self, contracts: Sequence[Contract], skip_on_error: bool = True,
+        min_option_fraction: float = 0.5,
     ) -> list[Ticker]:
         """
         Request market data snapshots for given contracts and wait for data.
         If skip_on_error is True, ignores subscription errors and returns available data.
-        For options, uses streaming mode for better data quality.
+        For options, uses streaming mode for better data quality. Option waits
+        end once ``min_option_fraction`` of the contracts have a price; range
+        requests pass 1.0 because they fail closed on any missing contract.
         """
         logger.debug(f"Requesting market data snapshot for {len(contracts)} contracts")
         tickers = []
@@ -245,76 +251,77 @@ class IBKRProvider(
             f"Using {'streaming' if not snapshot_mode else 'snapshot'} mode for {len(contracts)} contracts"
         )
 
-        for c in contracts:
-            try:
-                ticker = self.ib.reqMktData(c, "", snapshot_mode, False)
-                tickers.append(ticker)
-            except Exception as e:
-                error_msg = str(e)
-                contract_info = (
-                    f"{c.symbol} {c.strike if hasattr(c, 'strike') else 'N/A'}"
-                )
-
-                if skip_on_error and self._handle_subscription_error(
-                    error_msg, contract_info
-                ):
-                    # Only log warning for Level 1, debug for Level 2/3
-                    if self._get_effective_market_data_type() == 1:
-                        logger.warning(
-                            f"Skipping contract due to subscription error: {c}"
-                        )
-                    else:
-                        logger.debug(f"Skipping contract (subscription info): {c}")
-                    failed_contracts.append(c)
-                else:
-                    raise
-
-        # Wait for data (longer for options)
-        timeout = 10.0 if is_option else 4.0
-        start_wait = datetime.now()
-
-        while (datetime.now() - start_wait).total_seconds() < timeout:
-            # For options, check for bid/ask or close price
-            if is_option:
-                futures = [
-                    t for t in tickers if t.contract and t.contract.secType == "FUT"
-                ]
-                options = [
-                    t
-                    for t in tickers
-                    if not (t.contract and t.contract.secType == "FUT")
-                ]
-                # Check for any valid market data indicator
-                valid_count = sum(
-                    1
-                    for t in options
-                    if (self._is_valid(t.bid) and t.bid != -1)
-                    or (self._is_valid(t.ask) and t.ask != -1)
-                    or self._is_valid(t.last)
-                    or self._is_valid(t.close)
-                )
-
-                if valid_count > 0:
-                    logger.debug(
-                        f"Got data for {valid_count}/{len(options)} option contracts"
+        try:
+            for c in contracts:
+                try:
+                    ticker = self.ib.reqMktData(c, "", snapshot_mode, False)
+                    tickers.append(ticker)
+                except Exception as e:
+                    error_msg = str(e)
+                    contract_info = (
+                        f"{c.symbol} {c.strike if hasattr(c, 'strike') else 'N/A'}"
                     )
 
-                if valid_count >= max(1, len(options) * 0.5) and all(
-                    self._futures_option_underlying_price(t) is not None
-                    for t in futures
-                ):
-                    break
-            else:
-                if all(t.time or t.last or t.close for t in tickers):
-                    break
-            await asyncio.sleep(0.5)
+                    if skip_on_error and self._handle_subscription_error(
+                        error_msg, contract_info
+                    ):
+                        # Only log warning for Level 1, debug for Level 2/3
+                        if self._get_effective_market_data_type() == 1:
+                            logger.warning(
+                                f"Skipping contract due to subscription error: {c}"
+                            )
+                        else:
+                            logger.debug(f"Skipping contract (subscription info): {c}")
+                        failed_contracts.append(c)
+                    else:
+                        raise
 
-        # Cancel streaming subscriptions if we used them
-        if not snapshot_mode:
-            logger.debug(f"Cancelling {len(tickers)} streaming subscriptions")
-            for t in tickers:
-                if t.contract:
-                    self.ib.cancelMktData(t.contract)
+            # Wait for data (longer for options)
+            timeout = 10.0 if is_option else 4.0
+            start_wait = datetime.now()
+
+            while (datetime.now() - start_wait).total_seconds() < timeout:
+                # For options, check for bid/ask or close price
+                if is_option:
+                    futures = [
+                        t for t in tickers if t.contract and t.contract.secType == "FUT"
+                    ]
+                    options = [
+                        t
+                        for t in tickers
+                        if not (t.contract and t.contract.secType == "FUT")
+                    ]
+                    # Check for any valid market data indicator
+                    valid_count = sum(
+                        1
+                        for t in options
+                        if (self._is_valid(t.bid) and t.bid != -1)
+                        or (self._is_valid(t.ask) and t.ask != -1)
+                        or (self._is_valid(t.last) and t.last != -1)
+                        or (self._is_valid(t.close) and t.close != -1)
+                    )
+
+                    if valid_count > 0:
+                        logger.debug(
+                            f"Got data for {valid_count}/{len(options)} option contracts"
+                        )
+
+                    if valid_count >= max(1, len(options) * min_option_fraction) and all(
+                        self._futures_option_underlying_price(t) is not None
+                        for t in futures
+                    ):
+                        break
+                else:
+                    if all(t.time or t.last or t.close for t in tickers):
+                        break
+                await asyncio.sleep(0.5)
+        finally:
+            # Cancel streaming subscriptions if we used them
+            if not snapshot_mode:
+                logger.debug(f"Cancelling {len(tickers)} streaming subscriptions")
+                for t in tickers:
+                    if t.contract:
+                        self.ib.cancelMktData(t.contract)
 
         # Check if Level 1 subscription error occurred
         if self._level1_subscription_error:
@@ -1379,6 +1386,225 @@ class IBKRProvider(
             self._release_volatility_request(request_id)
             await self._disconnect()
 
+    async def _range_option_params(self, symbol: str) -> list[Any]:
+        """Qualify the underlying once, then request all option classes/expiries."""
+        timeout = getattr(self, "timeout_seconds", settings.PROVIDER_REQUEST_TIMEOUT)
+        underlying = Stock(symbol, "SMART", "USD")
+        qualified = await asyncio.wait_for(
+            self.ib.qualifyContractsAsync(underlying), timeout=timeout
+        )
+        if not qualified or underlying.conId <= 0:
+            raise DataNotFoundError("Symbol", symbol)
+        tws_errors: list[tuple[int, str]] = []
+
+        def on_error(
+            _req_id: int, code: int, message: str, _contract: Contract | None
+        ) -> None:
+            if code < 2000 and code not in (10089, 10091):
+                tws_errors.append((code, message))
+
+        error_event = getattr(self.ib, "errorEvent", None)
+        if error_event is not None:
+            error_event += on_error
+        try:
+            params = await asyncio.wait_for(
+                self.ib.reqSecDefOptParamsAsync(
+                    underlying.symbol, "", underlying.secType, underlying.conId
+                ),
+                timeout=timeout,
+            )
+        finally:
+            if error_event is not None:
+                error_event -= on_error
+        if tws_errors:
+            code, message = tws_errors[-1]
+            if code in (354, 10167, 10168):
+                raise ProviderNotEntitledError(
+                    "ibkr", instrument=symbol, provider_message=message
+                )
+            raise ProviderError(
+                f"IBKR option definition request failed (error {code})",
+                details={"error_code": code, "error": message},
+            )
+        if not isinstance(params, list):
+            raise ProviderError("Invalid IBKR option definition payload")
+        return params
+
+    @staticmethod
+    def _wrap_range_error(exc: Exception, symbol: str, sec_type: str) -> AppError:
+        if isinstance(exc, AppError):
+            if isinstance(exc, ProviderNotEntitledError):
+                exc.details.setdefault("symbol", canonical_symbol(symbol, sec_type))
+            return exc
+        if isinstance(exc, TimeoutError):
+            return ProviderTimeoutError("ibkr")
+        if isinstance(exc, (ConnectionError, OSError)):
+            return ProviderConnectionError(f"IBKR connection failed: {exc}")
+        return ProviderError(f"IBKR option range failed: {type(exc).__name__}")
+
+    @staticmethod
+    def _range_definitions(
+        chains: list[Any], start: date, end: date
+    ) -> tuple[list[ExpirationInfo], dict[tuple[date, str], set[float]]]:
+        """Reconcile exchange duplicates without merging trading classes."""
+        strikes: dict[tuple[date, str], set[float]] = {}
+        for chain in chains:
+            trading_class = (getattr(chain, "tradingClass", "") or "").strip().upper()
+            if not trading_class:
+                raise ProviderError("IBKR option definition lacks trading class")
+            for value in chain.expirations:
+                try:
+                    expiry = datetime.strptime(value, "%Y%m%d").date()
+                except ValueError as exc:
+                    raise ProviderError("Invalid IBKR option expiration") from exc
+                if start <= expiry <= end:
+                    strikes.setdefault((expiry, trading_class), set()).update(chain.strikes)
+        entries = [
+            ExpirationInfo(expiry=expiry, option_root=root, expiration_type="unknown")
+            for expiry, root in sorted(strikes)
+        ]
+        return entries, strikes
+
+    async def get_option_expirations(
+        self, symbol: str, start: date, end: date, *, sec_type: str = "stock"
+    ) -> list[ExpirationInfo]:
+        if sec_type not in {"stock", "etf"}:
+            raise CapabilityNotSupportedError(
+                "ibkr", "option_expirations", sec_type=sec_type,
+                supported=["stock", "etf"],
+            )
+        await self._ensure_connection()
+        try:
+            params = await self._range_option_params(symbol)
+            return self._range_definitions(params, start, end)[0]
+        except Exception as exc:
+            raise self._wrap_range_error(exc, symbol, sec_type) from exc
+        finally:
+            await self._disconnect()
+
+    async def get_option_chains(
+        self, symbol: str, start: date, end: date, min_strike: Decimal,
+        max_strike: Decimal, right: Literal["call", "put"] | None = None,
+        market_data_type: int | None = None, *, sec_type: str = "stock",
+        expirations: list[ExpirationInfo] | None = None,
+    ) -> list[ExpiryResult]:
+        """One TWS connection/definition call, bounded qualification and snapshots."""
+        if sec_type not in {"stock", "etf"}:
+            raise CapabilityNotSupportedError(
+                "ibkr", "option_chains", sec_type=sec_type,
+                supported=["stock", "etf"],
+            )
+        await self._ensure_connection()
+        try:
+            self._subscription_errors.clear()
+            self._level1_subscription_error = False
+            await self._set_market_data_type(market_data_type)
+            params = await self._range_option_params(symbol)
+            listing, strikes = self._range_definitions(params, start, end)
+            if len(listing) > settings.OPTION_RANGE_MAX_EXPIRATIONS:
+                raise DataValidationError("Too many option expiry/root entries", {
+                    "expirations": len(listing), "limit": settings.OPTION_RANGE_MAX_EXPIRATIONS,
+                })
+            if expirations is not None and {
+                (info.expiry, info.option_root) for info in expirations
+            } != {(info.expiry, info.option_root) for info in listing}:
+                raise ProviderError("IBKR option definition changed during range request")
+            side = ("C", "P") if right is None else (("C",) if right == "call" else ("P",))
+            candidates: dict[tuple[date, str], list[Contract]] = {}
+            for info in listing:
+                root = info.option_root or ""
+                key = (info.expiry, root)
+                candidates[key] = [
+                    Option(symbol, info.expiry.strftime("%Y%m%d"), strike, kind, "SMART",
+                           tradingClass=root)
+                    for strike in sorted(strikes[key])
+                    if min_strike <= Decimal(str(strike)) <= max_strike
+                    for kind in side
+                ]
+            qualified: dict[tuple[date, str], list[Contract]] = {key: [] for key in candidates}
+            errors: dict[tuple[date, str], AppError] = {}
+            for key, contracts in candidates.items():
+                for offset in range(0, len(contracts), 50):
+                    batch = contracts[offset: offset + 50]
+                    try:
+                        await self.ib.qualifyContractsAsync(*batch)
+                    except (
+                        ProviderNotEntitledError,
+                        ProviderConnectionError,
+                        ProviderNotAvailableError,
+                        CapabilityNotSupportedError,
+                    ) as exc:
+                        if isinstance(exc, ProviderNotEntitledError):
+                            exc.details.setdefault("symbol", canonical_symbol(symbol, sec_type))
+                        raise
+                    except (ConnectionError, OSError) as exc:
+                        raise ProviderConnectionError(f"IBKR connection failed: {exc}") from exc
+                    except Exception as exc:
+                        errors[key] = ProviderError("IBKR option qualification failed")
+                        logger.warning("IBKR option qualification failed: %s", type(exc).__name__)
+                        break
+                    qualified[key].extend(contract for contract in batch if contract.conId > 0)
+            count = sum(len(items) for key, items in qualified.items() if key not in errors)
+            if count > settings.OPTION_RANGE_MAX_CONTRACTS:
+                raise DataValidationError("Too many selected option contracts", {
+                    "contracts": count, "limit": settings.OPTION_RANGE_MAX_CONTRACTS,
+                })
+            results: list[ExpiryResult] = []
+            for info in listing:
+                key = (info.expiry, info.option_root or "")
+                if key in errors:
+                    results.append(ExpiryResult(info, error=errors[key]))
+                    continue
+                contracts = qualified[key]
+                options: list[OptionQuote] = []
+                failed = False
+                for offset in range(0, len(contracts), 50):
+                    batch = contracts[offset: offset + 50]
+                    try:
+                        tickers = await self._get_tickers_snapshot(
+                            batch, skip_on_error=False, min_option_fraction=1.0
+                        )
+                    except (
+                        ProviderNotEntitledError,
+                        ProviderConnectionError,
+                        ProviderNotAvailableError,
+                        CapabilityNotSupportedError,
+                    ) as exc:
+                        if isinstance(exc, ProviderNotEntitledError):
+                            exc.details.setdefault("symbol", canonical_symbol(symbol, sec_type))
+                        raise
+                    except (ConnectionError, OSError) as exc:
+                        raise ProviderConnectionError(f"IBKR connection failed: {exc}") from exc
+                    except Exception as exc:
+                        errors[key] = ProviderError("IBKR option snapshot failed")
+                        logger.warning("IBKR option snapshot failed: %s", type(exc).__name__)
+                        failed = True
+                        break
+                    received = {ticker.contract.conId: ticker for ticker in tickers if ticker.contract}
+                    for contract in batch:
+                        ticker = received.get(contract.conId)
+                        if ticker is None or all(
+                            self._to_decimal(value) is None or self._to_decimal(value) == -1
+                            for value in (ticker.last, ticker.close, ticker.bid, ticker.ask)
+                        ):
+                            failed = True
+                            continue
+                        options.append(self._option_quote_from_ticker(symbol, info.expiry, ticker))
+                    if failed:
+                        break
+                if failed:
+                    results.append(ExpiryResult(info, error=errors.get(key) or ProviderTimeoutError("ibkr")))
+                else:
+                    results.append(ExpiryResult(info, chain=OptionChain(
+                        underlying_symbol=symbol, expiry=info.expiry,
+                        options=options, provider="ibkr",
+                    )))
+            return results
+        except Exception as exc:
+            raise self._wrap_range_error(exc, symbol, sec_type) from exc
+        finally:
+            await self._disconnect()
+
     async def get_option_chain(
         self,
         symbol: str,
@@ -1520,6 +1746,7 @@ class IBKRProvider(
         )
         return OptionQuote(
             symbol=contract.localSymbol,
+            option_root=option_root(contract.tradingClass, contract.localSymbol),
             underlying_symbol=symbol,
             strike=Decimal(str(contract.strike)),
             expiry=expiry,
@@ -1746,6 +1973,7 @@ class IBKRProvider(
 
             return OptionQuote(
                 symbol=contract.localSymbol,
+                option_root=option_root(contract.tradingClass, contract.localSymbol),
                 underlying_symbol=symbol,
                 strike=Decimal(str(contract.strike)),
                 expiry=datetime.strptime(

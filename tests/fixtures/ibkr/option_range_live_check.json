@@ -1,0 +1,36 @@
+{
+  "source": "IBKR TWS API via IB Gateway paper (k8s ib-gateway, port 4002) and working-tree MDH; read-only, anonymized 2026-12-18 ~17:50 ET after the close, no prices retained",
+  "underlying": "SPY",
+  "expirations_30_60_dte": {
+    "request": "/options/SPY/expirations?dte_min=30&dte_max=60&provider=ibkr",
+    "status": 200,
+    "elapsed_s": 8.7,
+    "result": [
+      {"expiry": "2027-01-22", "dte": 35, "option_root": "SPY", "expiration_type": "unknown"},
+      {"expiry": "2027-01-29", "dte": 42, "option_root": "SPY", "expiration_type": "unknown"}
+    ]
+  },
+  "dec_feb_listing": {
+    "request": "/options/SPY/expirations?from=2026-12-18&to=2027-02-28&provider=ibkr",
+    "elapsed_s": 5.9,
+    "entries": [
+      "2026-12-21/SPY", "2026-12-22/SPY", "2026-12-23/SPY", "2026-12-24/B1SPY",
+      "2026-12-24/SPY", "2026-12-28/SPY", "2026-12-29/SPY", "2026-12-30/SPY",
+      "2026-12-31/SPY", "2027-01-08/SPY", "2027-01-15/SPY", "2027-01-22/SPY",
+      "2027-01-29/SPY", "2027-02-19/2SPY", "2027-02-19/SPY", "2027-02-26/2SPY",
+      "2027-02-26/SPY"
+    ],
+    "note": "Identical to the IBKR Web full-strike sweep except 2026-12-18, which had already expired when this request ran."
+  },
+  "chains_30_60_dte_puts_550_600": {
+    "request": "/options/SPY/chains?dte_min=30&dte_max=60&min_strike=550&max_strike=600&right=put&provider=ibkr",
+    "before_fix": "503 PROVIDER_TIMEOUT: _get_tickers_snapshot stopped waiting at 50% priced options, so the fail-closed range path marked each expiry unavailable",
+    "after_fix": {"status": 200, "elapsed_s": 10.0, "repeat_elapsed_s": 7.6, "bytes": 7843, "partial": false},
+    "entries": [
+      {"expiry": "2027-01-22", "option_root": "SPY", "status": "ok", "contracts": 11, "strikes": "550-600 step 5", "bid_null": 11, "open_interest_null": 11},
+      {"expiry": "2027-01-29", "option_root": "SPY", "status": "ok", "contracts": 11, "strikes": "550-600 step 5", "bid_null": 11, "open_interest_null": 11}
+    ],
+    "single_chain_parity": "/options/SPY/chain?expiry=2027-01-22 same bounds: 11 contracts, price set, bid and open_interest null (after-hours TWS behaviour, not a range regression)"
+  },
+  "gateway": {"container_memory_limit": "1Gi", "jvm_xmx": "1024m", "oom_killed_once": true, "peak_memory_after_restart": "736Mi"}
+}

@@ -310,6 +310,8 @@ async def test_option_chain_and_quote_parity(both):
     tws, web = await run(both, "get_option_chain", "AAPL", EXPIRY, Decimal(350), Decimal(350))
     assert tws.underlying_symbol == web.underlying_symbol == "AAPL" and tws.expiry == web.expiry == EXPIRY
     assert [o.symbol for o in tws.options] == [o.symbol for o in web.options] == [CALL_ID, PUT_ID]
+    assert [o.option_root for o in tws.options] == ["AAPL", "AAPL"]
+    assert [o.option_root for o in web.options] == ["AAPL", "AAPL"]
     for left, right in zip(tws.options, web.options, strict=True):
         same(left, right, "symbol", "strike", "type", "price", "bid", "ask", "volume", "open_interest")
         for field in ("implied_volatility", "delta", "gamma", "vega", "theta"):
@@ -320,6 +322,7 @@ async def test_option_chain_and_quote_parity(both):
     same(tws_quote, web_quote, "symbol", "underlying_symbol", "strike", "expiry", "type", "price", "volume",
          "open_interest")
     assert tws_quote.symbol == CALL_ID and tws_quote.implied_volatility == pytest.approx(web_quote.implied_volatility)
+    assert tws_quote.option_root == web_quote.option_root == "AAPL"
 
 
 async def test_implied_volatility_snapshot_parity(both):

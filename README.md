@@ -121,11 +121,32 @@ Examples:
 curl "http://localhost:8000/health"
 curl "http://localhost:8000/prices/IWM/last?provider=ibkr&market_data_type=3"
 curl "http://localhost:8000/options/IWM/chain?expiry=2026-01-13&min_strike=227&max_strike=277"
+curl "http://localhost:8000/options/I:SPX/chain?expiry=2027-01-15&provider=schwab"
 curl "http://localhost:8000/companies/AAPL?provider=lseg"
 curl "http://localhost:8000/prices/I:SPX/last?provider=ibkr"
 curl "http://localhost:8000/prices/F:ES/history?provider=lseg&interval=1d"
 # Intervals: 1m 5m 15m 1h 4h 1d 1w at every provider (missing ones are derived from smaller
 # bars and marked with source_interval). Responses carry meta.data_as_of.
+```
+
+Single-expiry options expose `option_root` per contract when known. On an SPX
+monthly date, the same strike and right can occur under both `SPX` (AM) and
+`SPXW` (PM); identify a contract by its option symbol/root, not by strike and
+right alone. `GET /options/{symbol}/chain?format=csv` has one row per contract
+for stocks, ETFs and indices (including the `option_root` column); an empty
+chain produces an empty CSV. Futures CSV retains its chain metadata columns.
+See the [options API guide](doc/options-api.md) for the contract shape.
+The bounded `/options/{symbol}/chains` and `/options/{symbol}/expirations`
+routes cover every expiry/root in an ET calendar-day window (`from`/`to` or
+`dte_min`/`dte_max`). Chains require both strike bounds, enforce a 40-entry and
+2,000-contract budget (422 instead of truncation) and fail closed unless
+`allow_partial=true`. `expiration_type` is `unknown` unless a provider hint
+verifies the series. Details and provider notes are in the
+[options API guide](doc/options-api.md).
+
+```bash
+curl "http://localhost:8000/options/SPY/expirations?dte_min=30&dte_max=60"
+curl "http://localhost:8000/options/SPY/chains?dte_min=30&dte_max=60&min_strike=550&max_strike=600&right=put"
 ```
 
 WebSocket: connect to `ws://localhost:8000/ws/prices` and send `{"type":"subscribe","symbols":["AAPL"],"provider":"ibkr"}`.
@@ -261,6 +282,10 @@ Option chains, price history, company profile/search/news, market status, `/earn
 | `CACHE_TTL_VOLATILITY_SECONDS` | `900` | Never extended overnight |
 | `CACHE_TTL_EARNINGS_SECONDS` | `21600` | Earnings endpoints and tools; never extended overnight |
 | `CACHE_EXTEND_WHEN_MARKET_CLOSED` | `true` | Extend chains/history to next US open; **disable for non-US symbols** |
+| `OPTION_RANGE_MAX_EXPIRATIONS` / `OPTION_RANGE_MAX_DAYS` | `40` / `400` | Bound range chain entries and inclusive ET date window |
+| `OPTION_RANGE_MAX_CONTRACTS` / `OPTION_RANGE_CONCURRENCY` | `2000` / `4` | Selected-contract budget and bounded provider fallback |
+| `SCHWAB_OPTION_RANGE_CHUNK_DAYS` | `14` | Sequential native Schwab range chunk size |
+| `CACHE_TTL_OPTION_EXPIRATIONS_SECONDS` | `3600` | Initial expiration-list TTL (0 disables; capped at ET midnight) |
 | `REDIS_MAXMEMORY` | `256mb` | Compose Redis bound |
 
 - TTLs can be overridden at runtime in **Admin → Settings → Response Cache** (0–30 days; 0 disables). Use **Clear cache…** to invalidate (optionally by endpoint/provider); clear after corporate actions or provider/schema changes.
@@ -290,7 +315,7 @@ With `MCP_ENABLED=true` MCP runs on the same port:
 | `POST /mcp` (and `GET /mcp`) | Streamable HTTP, e.g. Claude remote MCP: `http://localhost:8000/mcp` |
 | `GET /mcp/sse` + `POST /mcp/messages?session_id=<id>` | Legacy SSE |
 
-Tools: `get_last_price`, `get_historical_prices`, `get_option_chain`, `get_option_quote`, `get_company_profile`, `search_companies`, `get_company_news`, `get_market_status`, `get_implied_volatility`, `get_implied_volatility_history`, `get_implied_volatility_stats`, `get_earnings_calendar`, `get_next_earnings`. See the [MCP Guide](doc/mcp-guide.md).
+Tools: `get_last_price`, `get_historical_prices`, `get_option_chain`, `get_option_chains`, `get_option_expirations`, `get_option_quote`, `get_company_profile`, `search_companies`, `get_company_news`, `get_market_status`, `get_implied_volatility`, `get_implied_volatility_history`, `get_implied_volatility_stats`, `get_earnings_calendar`, `get_next_earnings`. See the [MCP Guide](doc/mcp-guide.md).
 
 ## Observability
 

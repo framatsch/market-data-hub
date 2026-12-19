@@ -125,6 +125,7 @@ export interface SystemDefaults {
 
 export interface CachePolicy {
   option_chain_seconds: number;
+  option_expirations_seconds: number;
   historical_closed_seconds: number;
   historical_open_bar_seconds: number;
   historical_intraday_seconds: number;
