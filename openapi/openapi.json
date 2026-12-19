@@ -1,0 +1,5473 @@
+{
+  "components": {
+    "schemas": {
+      "AvailableProviders": {
+        "description": "Enabled provider names per capability.",
+        "properties": {
+          "company": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Company",
+            "type": "array"
+          },
+          "earnings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Earnings",
+            "type": "array"
+          },
+          "earnings_history": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Earnings History",
+            "type": "array"
+          },
+          "earnings_upcoming": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Earnings Upcoming",
+            "type": "array"
+          },
+          "news": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "News",
+            "type": "array"
+          },
+          "options": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "price": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Price",
+            "type": "array"
+          },
+          "volatility": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Volatility",
+            "type": "array"
+          }
+        },
+        "title": "AvailableProviders",
+        "type": "object"
+      },
+      "CompanyProfile": {
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "employees": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employees"
+          },
+          "exchange": {
+            "title": "Exchange",
+            "type": "string"
+          },
+          "industry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industry"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "website": {
+            "anyOf": [
+              {
+                "format": "uri",
+                "maxLength": 2083,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "exchange",
+          "currency",
+          "provider"
+        ],
+        "title": "CompanyProfile",
+        "type": "object"
+      },
+      "CompanySummary": {
+        "properties": {
+          "exchange": {
+            "title": "Exchange",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "exchange",
+          "provider"
+        ],
+        "title": "CompanySummary",
+        "type": "object"
+      },
+      "EarningsEvent": {
+        "properties": {
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "date_status": {
+            "default": "unknown",
+            "enum": [
+              "confirmed",
+              "projected",
+              "unknown"
+            ],
+            "title": "Date Status",
+            "type": "string"
+          },
+          "eps_actual": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eps Actual"
+          },
+          "eps_estimate": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eps Estimate"
+          },
+          "eps_surprise": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eps Surprise"
+          },
+          "eps_surprise_pct": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eps Surprise Pct"
+          },
+          "fiscal_period_end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Period End"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "report_date": {
+            "format": "date",
+            "title": "Report Date",
+            "type": "string"
+          },
+          "report_time": {
+            "default": "unknown",
+            "enum": [
+              "bmo",
+              "amc",
+              "during",
+              "unknown"
+            ],
+            "title": "Report Time",
+            "type": "string"
+          },
+          "reported": {
+            "default": false,
+            "title": "Reported",
+            "type": "boolean"
+          },
+          "revenue_actual": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue Actual"
+          },
+          "revenue_estimate": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue Estimate"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "report_date",
+          "provider"
+        ],
+        "title": "EarningsEvent",
+        "type": "object"
+      },
+      "EnvelopeMeta": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ExpirationEntry": {
+        "properties": {
+          "dte": {
+            "title": "Dte",
+            "type": "integer"
+          },
+          "expiration_type": {
+            "default": "unknown",
+            "enum": [
+              "daily",
+              "weekly",
+              "monthly",
+              "quarterly",
+              "end_of_month",
+              "unknown"
+            ],
+            "title": "Expiration Type",
+            "type": "string"
+          },
+          "expiry": {
+            "format": "date",
+            "title": "Expiry",
+            "type": "string"
+          },
+          "option_root": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Root"
+          }
+        },
+        "required": [
+          "expiry",
+          "dte"
+        ],
+        "title": "ExpirationEntry",
+        "type": "object"
+      },
+      "ExpiryChain": {
+        "properties": {
+          "dte": {
+            "title": "Dte",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExpiryError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exchange": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exchange"
+          },
+          "expiration_type": {
+            "default": "unknown",
+            "enum": [
+              "daily",
+              "weekly",
+              "monthly",
+              "quarterly",
+              "end_of_month",
+              "unknown"
+            ],
+            "title": "Expiration Type",
+            "type": "string"
+          },
+          "expiry": {
+            "format": "date",
+            "title": "Expiry",
+            "type": "string"
+          },
+          "multiplier": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multiplier"
+          },
+          "option_root": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Root"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/OptionQuote"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "status": {
+            "default": "ok",
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "trading_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trading Class"
+          },
+          "underlying_contract": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Underlying Contract"
+          },
+          "underlying_price": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Underlying Price"
+          },
+          "underlying_symbol": {
+            "title": "Underlying Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "underlying_symbol",
+          "expiry",
+          "options",
+          "provider",
+          "dte"
+        ],
+        "title": "ExpiryChain",
+        "type": "object"
+      },
+      "ExpiryError": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ExpiryError",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "uptime_seconds": {
+            "title": "Uptime Seconds",
+            "type": "number"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "uptime_seconds",
+          "version"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "ImpliedVolatilityTenor": {
+        "properties": {
+          "iv": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iv"
+          },
+          "iv_call": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iv Call"
+          },
+          "iv_put": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iv Put"
+          },
+          "tenor_days": {
+            "enum": [
+              30,
+              60,
+              90
+            ],
+            "title": "Tenor Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tenor_days"
+        ],
+        "title": "ImpliedVolatilityTenor",
+        "type": "object"
+      },
+      "MarketStatus": {
+        "properties": {
+          "exchanges": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exchanges"
+          },
+          "market": {
+            "title": "Market",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "server_time": {
+            "format": "date-time",
+            "title": "Server Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "market",
+          "server_time",
+          "provider"
+        ],
+        "title": "MarketStatus",
+        "type": "object"
+      },
+      "NewsArticle": {
+        "description": "Single news article.",
+        "properties": {
+          "article_id": {
+            "description": "Format: {provider}:{native_id}",
+            "title": "Article Id",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Category: earnings, merger, product, legal, etc.",
+            "title": "Category"
+          },
+          "full_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Full article text if available",
+            "title": "Full Text"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Image URL (Finnhub)",
+            "title": "Image"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "sentiment": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sentiment scores: {positive, negative, neutral} (Finnhub)",
+            "title": "Sentiment"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "article_id",
+          "title",
+          "summary",
+          "published_at",
+          "source",
+          "url"
+        ],
+        "title": "NewsArticle",
+        "type": "object"
+      },
+      "NewsMetadata": {
+        "description": "Pagination and query metadata for news response.",
+        "properties": {
+          "from_date": {
+            "format": "date",
+            "title": "From Date",
+            "type": "string"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "to_date": {
+            "format": "date",
+            "title": "To Date",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "limit",
+          "offset",
+          "has_more",
+          "provider",
+          "from_date",
+          "to_date"
+        ],
+        "title": "NewsMetadata",
+        "type": "object"
+      },
+      "NewsResponse": {
+        "description": "Standardized news response with pagination.",
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/NewsArticle"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/NewsMetadata"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "NewsResponse",
+        "type": "object"
+      },
+      "NextEarnings": {
+        "properties": {
+          "days_until": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Until"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EarningsEvent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_reported": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EarningsEvent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "none_scheduled",
+              "not_applicable",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "status"
+        ],
+        "title": "NextEarnings",
+        "type": "object"
+      },
+      "OptionChain": {
+        "properties": {
+          "exchange": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exchange"
+          },
+          "expiry": {
+            "format": "date",
+            "title": "Expiry",
+            "type": "string"
+          },
+          "multiplier": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multiplier"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/OptionQuote"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "trading_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trading Class"
+          },
+          "underlying_contract": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Underlying Contract"
+          },
+          "underlying_price": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Underlying Price"
+          },
+          "underlying_symbol": {
+            "title": "Underlying Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "underlying_symbol",
+          "expiry",
+          "options",
+          "provider"
+        ],
+        "title": "OptionChain",
+        "type": "object"
+      },
+      "OptionChainRange": {
+        "properties": {
+          "expirations": {
+            "items": {
+              "$ref": "#/components/schemas/ExpiryChain"
+            },
+            "title": "Expirations",
+            "type": "array"
+          },
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "mode": {
+            "const": "range",
+            "default": "range",
+            "title": "Mode",
+            "type": "string"
+          },
+          "partial": {
+            "default": false,
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          },
+          "underlying_symbol": {
+            "title": "Underlying Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "underlying_symbol",
+          "provider",
+          "from",
+          "to",
+          "expirations"
+        ],
+        "title": "OptionChainRange",
+        "type": "object"
+      },
+      "OptionQuote": {
+        "properties": {
+          "ask": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ask"
+          },
+          "bid": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bid"
+          },
+          "delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delta"
+          },
+          "expiry": {
+            "format": "date",
+            "title": "Expiry",
+            "type": "string"
+          },
+          "gamma": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gamma"
+          },
+          "implied_volatility": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Implied Volatility"
+          },
+          "open_interest": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Interest"
+          },
+          "option_root": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Root"
+          },
+          "price": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Price",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "strike": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Strike",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "theta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theta"
+          },
+          "type": {
+            "enum": [
+              "call",
+              "put"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "underlying_symbol": {
+            "title": "Underlying Symbol",
+            "type": "string"
+          },
+          "vega": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vega"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          }
+        },
+        "required": [
+          "symbol",
+          "underlying_symbol",
+          "strike",
+          "expiry",
+          "type",
+          "price",
+          "provider"
+        ],
+        "title": "OptionQuote",
+        "type": "object"
+      },
+      "PriceBar": {
+        "properties": {
+          "close": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Close",
+            "type": "string"
+          },
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "high": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "High",
+            "type": "string"
+          },
+          "low": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Low",
+            "type": "string"
+          },
+          "open": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Open",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "source_instrument": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Instrument"
+          },
+          "source_interval": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Interval"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "volume": {
+            "title": "Volume",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "symbol",
+          "start",
+          "end",
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "provider"
+        ],
+        "title": "PriceBar",
+        "type": "object"
+      },
+      "PriceQuote": {
+        "properties": {
+          "ask": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ask"
+          },
+          "bid": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bid"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "is_market_open": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Market Open"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "open": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open"
+          },
+          "price": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Price",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "source_instrument": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Instrument"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          }
+        },
+        "required": [
+          "symbol",
+          "price",
+          "currency",
+          "timestamp",
+          "provider"
+        ],
+        "title": "PriceQuote",
+        "type": "object"
+      },
+      "ProviderDefaults": {
+        "description": "Configured default provider per capability (`null` when none is set).",
+        "properties": {
+          "company": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company"
+          },
+          "earnings": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earnings"
+          },
+          "earnings_history": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earnings History"
+          },
+          "earnings_upcoming": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earnings Upcoming"
+          },
+          "news": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "News"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "volatility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volatility"
+          }
+        },
+        "title": "ProviderDefaults",
+        "type": "object"
+      },
+      "ProvidersResponse": {
+        "properties": {
+          "available": {
+            "$ref": "#/components/schemas/AvailableProviders"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/ProviderDefaults"
+          }
+        },
+        "required": [
+          "defaults",
+          "available"
+        ],
+        "title": "ProvidersResponse",
+        "type": "object"
+      },
+      "ResponseEnvelope_CompanyProfile_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompanyProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnvelopeMeta"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "ResponseEnvelope[CompanyProfile]",
+        "type": "object"
+      },
+      "ResponseEnvelope_MarketStatus_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarketStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnvelopeMeta"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "ResponseEnvelope[MarketStatus]",
+        "type": "object"
+      },
+      "ResponseEnvelope_OptionChainRange_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptionChainRange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnvelopeMeta"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "ResponseEnvelope[OptionChainRange]",
+        "type": "object"
+      },
+      "ResponseEnvelope_OptionChain_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptionChain"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnvelopeMeta"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "ResponseEnvelope[OptionChain]",
+        "type": "object"
+      },
+      "ResponseEnvelope_OptionQuote_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptionQuote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnvelopeMeta"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "ResponseEnvelope[OptionQuote]",
+        "type": "object"
+      },
+      "ResponseEnvelope_PriceQuote_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PriceQuote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnvelopeMeta"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "ResponseEnvelope[PriceQuote]",
+        "type": "object"
+      },
+      "ResponseEnvelope_ProvidersResponse_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProvidersResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnvelopeMeta"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "ResponseEnvelope[ProvidersResponse]",
+        "type": "object"
+      },
+      "ResponseEnvelope_VolatilityHistory_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VolatilityHistory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnvelopeMeta"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "ResponseEnvelope[VolatilityHistory]",
+        "type": "object"
+      },
+      "ResponseEnvelope_VolatilitySnapshot_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VolatilitySnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnvelopeMeta"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "ResponseEnvelope[VolatilitySnapshot]",
+        "type": "object"
+      },
+      "ResponseEnvelope_VolatilityStats_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VolatilityStats"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnvelopeMeta"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "ResponseEnvelope[VolatilityStats]",
+        "type": "object"
+      },
+      "ResponseEnvelope_list_CompanySummary__": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CompanySummary"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnvelopeMeta"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "ResponseEnvelope[list[CompanySummary]]",
+        "type": "object"
+      },
+      "ResponseEnvelope_list_EarningsEvent__": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EarningsEvent"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnvelopeMeta"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "ResponseEnvelope[list[EarningsEvent]]",
+        "type": "object"
+      },
+      "ResponseEnvelope_list_ExpirationEntry__": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ExpirationEntry"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnvelopeMeta"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "ResponseEnvelope[list[ExpirationEntry]]",
+        "type": "object"
+      },
+      "ResponseEnvelope_list_NextEarnings__": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/NextEarnings"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnvelopeMeta"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "ResponseEnvelope[list[NextEarnings]]",
+        "type": "object"
+      },
+      "ResponseEnvelope_list_PriceBar__": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PriceBar"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnvelopeMeta"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "ResponseEnvelope[list[PriceBar]]",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "VolatilityHistory": {
+        "properties": {
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/VolatilityPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "sec_type": {
+            "enum": [
+              "stock",
+              "etf",
+              "index",
+              "future"
+            ],
+            "title": "Sec Type",
+            "type": "string"
+          },
+          "source_instrument": {
+            "title": "Source Instrument",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "tenor_days": {
+            "enum": [
+              30,
+              60,
+              90
+            ],
+            "title": "Tenor Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "symbol",
+          "sec_type",
+          "source_instrument",
+          "tenor_days",
+          "points",
+          "provider"
+        ],
+        "title": "VolatilityHistory",
+        "type": "object"
+      },
+      "VolatilityPoint": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "iv": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iv"
+          },
+          "iv_call": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iv Call"
+          },
+          "iv_put": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iv Put"
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "title": "VolatilityPoint",
+        "type": "object"
+      },
+      "VolatilitySnapshot": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "implied": {
+            "items": {
+              "$ref": "#/components/schemas/ImpliedVolatilityTenor"
+            },
+            "title": "Implied",
+            "type": "array"
+          },
+          "market": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market"
+          },
+          "method": {
+            "enum": [
+              "provider_atm_index",
+              "provider_model_30d"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "sec_type": {
+            "enum": [
+              "stock",
+              "etf",
+              "index",
+              "future"
+            ],
+            "title": "Sec Type",
+            "type": "string"
+          },
+          "source_instrument": {
+            "title": "Source Instrument",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "underlying": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Underlying"
+          },
+          "underlying_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Underlying Name"
+          }
+        },
+        "required": [
+          "symbol",
+          "sec_type",
+          "method",
+          "source_instrument",
+          "implied",
+          "provider"
+        ],
+        "title": "VolatilitySnapshot",
+        "type": "object"
+      },
+      "VolatilityStats": {
+        "properties": {
+          "current": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Current",
+            "type": "string"
+          },
+          "iv_percentile": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Iv Percentile",
+            "type": "string"
+          },
+          "iv_rank": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iv Rank"
+          },
+          "max": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Max",
+            "type": "string"
+          },
+          "min": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Min",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "sec_type": {
+            "enum": [
+              "stock",
+              "etf",
+              "index",
+              "future"
+            ],
+            "title": "Sec Type",
+            "type": "string"
+          },
+          "source_instrument": {
+            "title": "Source Instrument",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "tenor_days": {
+            "enum": [
+              30,
+              60,
+              90
+            ],
+            "title": "Tenor Days",
+            "type": "integer"
+          },
+          "window": {
+            "maximum": 756.0,
+            "minimum": 20.0,
+            "title": "Window",
+            "type": "integer"
+          },
+          "window_end": {
+            "format": "date",
+            "title": "Window End",
+            "type": "string"
+          },
+          "window_points": {
+            "maximum": 756.0,
+            "minimum": 20.0,
+            "title": "Window Points",
+            "type": "integer"
+          },
+          "window_start": {
+            "format": "date",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "sec_type",
+          "source_instrument",
+          "tenor_days",
+          "provider",
+          "window",
+          "window_points",
+          "window_start",
+          "window_end",
+          "current",
+          "min",
+          "max",
+          "iv_rank",
+          "iv_percentile"
+        ],
+        "title": "VolatilityStats",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Real-time market data aggregation from IBKR, LSEG, and Finnhub",
+    "title": "Market Data Hub",
+    "version": "snapshot"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/companies/search": {
+      "get": {
+        "description": "Search for companies by query string.",
+        "operationId": "search_companies_companies_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Company data provider (e.g. ibkr, ibkrweb, lseg).",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Company data provider (e.g. ibkr, ibkrweb, lseg).",
+              "title": "Provider"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_list_CompanySummary__"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Response cache lifetime or no-store when caching is not permitted.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Server-Timing": {
+                "description": "Wall-clock layer and total durations in milliseconds.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Provider": {
+                "description": "Data provider, or upcoming+history for composed earnings.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Source": {
+                "description": "Layer or layers that supplied the response data.",
+                "schema": {
+                  "enum": [
+                    "redis",
+                    "postgres",
+                    "provider",
+                    "postgres+provider"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-FastAPI-Cache": {
+                "description": "Response-cache result; absent when the cache decorator is not used, caching is disabled or no-store is requested. MISS can also mean a no-cache refresh, a fresh response with TTL 0, or Redis cooldown.",
+                "schema": {
+                  "enum": [
+                    "HIT",
+                    "MISS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "The validated client request ID or a generated UUID4 hex ID.",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Companies",
+        "tags": [
+          "Companies"
+        ]
+      }
+    },
+    "/companies/{symbol}": {
+      "get": {
+        "description": "Get profile information of a stock, ETF or well-known index.\n\nIndex profiles (`I:SPX`, `I:NDX`, ...) and sector/description of ETFs such as `XLK`\ncome from a curated reference table (`provider: \"reference\"` when no provider data\nexists); `provider` is ignored for indices. Futures and options are 422.",
+        "operationId": "get_company_profile_companies__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Company data provider (e.g. ibkr, ibkrweb, lseg).",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Company data provider (e.g. ibkr, ibkrweb, lseg).",
+              "title": "Provider"
+            }
+          },
+          {
+            "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+            "in": "query",
+            "name": "sec_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+              "title": "Sec Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_CompanyProfile_"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Response cache lifetime or no-store when caching is not permitted.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Server-Timing": {
+                "description": "Wall-clock layer and total durations in milliseconds.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Provider": {
+                "description": "Data provider, or upcoming+history for composed earnings.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Source": {
+                "description": "Layer or layers that supplied the response data.",
+                "schema": {
+                  "enum": [
+                    "redis",
+                    "postgres",
+                    "provider",
+                    "postgres+provider"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-FastAPI-Cache": {
+                "description": "Response-cache result; absent when the cache decorator is not used, caching is disabled or no-store is requested. MISS can also mean a no-cache refresh, a fresh response with TTL 0, or Redis cooldown.",
+                "schema": {
+                  "enum": [
+                    "HIT",
+                    "MISS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "The validated client request ID or a generated UUID4 hex ID.",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Company Profile",
+        "tags": [
+          "Companies"
+        ]
+      }
+    },
+    "/companies/{symbol}/earnings": {
+      "get": {
+        "description": "Past and upcoming earnings events of one stock, oldest first.\n\n`kind` selects `upcoming` (announced, not yet reported), `reported` or `all`\n(default). Revenue fields (`revenue_estimate`, `revenue_actual`) are filled by\nproviders that deliver them (`earningsapi`).\n\nPast events carry EPS estimate, actual and surprise where the provider has them;\nupcoming events are announced dates only. ETFs are answered with 422\n`CAPABILITY_NOT_SUPPORTED`, a symbol the provider does not know with 404.\n`meta.stale` is true when stored events were served because the provider failed.",
+        "operationId": "get_company_earnings_companies__symbol__earnings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "First report date (default: today - 1095 days).",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "First report date (default: today - 1095 days).",
+              "title": "From"
+            }
+          },
+          {
+            "description": "Last report date (default: today + 400 days).",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Last report date (default: today + 400 days).",
+              "title": "To"
+            }
+          },
+          {
+            "description": "`all` (default), `upcoming` (announced, `reported: false`) or `reported` (`reported: true`). `upcoming` requests no history, `reported` no calendar.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "description": "`all` (default), `upcoming` (announced, `reported: false`) or `reported` (`reported: true`). `upcoming` requests no history, `reported` no calendar.",
+              "enum": [
+                "all",
+                "upcoming",
+                "reported"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Earnings provider. Without it the upcoming default serves upcoming events and the history default reported events.",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Earnings provider. Without it the upcoming default serves upcoming events and the history default reported events.",
+              "title": "Provider"
+            }
+          },
+          {
+            "description": "`json` or `csv`.",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "description": "`json` or `csv`.",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+            "in": "query",
+            "name": "sec_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+              "title": "Sec Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_list_EarningsEvent__"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Response cache lifetime or no-store when caching is not permitted.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Server-Timing": {
+                "description": "Wall-clock layer and total durations in milliseconds.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Provider": {
+                "description": "Data provider, or upcoming+history for composed earnings.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Source": {
+                "description": "Layer or layers that supplied the response data.",
+                "schema": {
+                  "enum": [
+                    "redis",
+                    "postgres",
+                    "provider",
+                    "postgres+provider"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-FastAPI-Cache": {
+                "description": "Response-cache result; absent when the cache decorator is not used, caching is disabled or no-store is requested. MISS can also mean a no-cache refresh, a fresh response with TTL 0, or Redis cooldown.",
+                "schema": {
+                  "enum": [
+                    "HIT",
+                    "MISS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-MDH-Data-As-Of": {
+                "description": "UTC timestamp of the underlying data, when supplied with CSV output.",
+                "schema": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "The validated client request ID or a generated UUID4 hex ID.",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Company Earnings",
+        "tags": [
+          "Companies"
+        ]
+      }
+    },
+    "/companies/{symbol}/news": {
+      "get": {
+        "description": "Get news articles for a company.\n\n**Time Range Priority:**\n1. If `days` is provided: Last N days from today (overrides from/to)\n2. If `from_date` and/or `to_date` provided: Use explicit range\n3. Default: Last 30 days\n\nFinancial Datasets applies filters and pagination to at most the 10 most recent\nupstream articles and returns no results for languages other than English (`en`).\n\n**Examples:**\n- Last 7 days: `?days=7`\n- Last 30 days (default): `/companies/AAPL/news`\n- Specific range: `?from_date=2026-01-01&to_date=2026-01-04`\n- Earnings only: `?category=earnings`\n- CSV export: `?format=csv`\n- German news: `?language=de`\n- Pagination: `?limit=50&offset=50`\n- IBKR provider: `?provider=ibkr`",
+        "operationId": "get_company_news_companies__symbol__news_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "News provider (finnhub, ibkr, financialdatasets, mock)",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "News provider (finnhub, ibkr, financialdatasets, mock)",
+              "title": "Provider"
+            }
+          },
+          {
+            "description": "Last N days (overrides from/to dates)",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Last N days (overrides from/to dates)",
+              "title": "Days"
+            }
+          },
+          {
+            "description": "Start date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "from_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Start date (YYYY-MM-DD)",
+              "title": "From Date"
+            }
+          },
+          {
+            "description": "End date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "to_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "End date (YYYY-MM-DD)",
+              "title": "To Date"
+            }
+          },
+          {
+            "description": "Results per page (max 100)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Results per page (max 100)",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Pagination offset",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Pagination offset",
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Language code (ISO 639-1: en, de, fr, etc.)",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "description": "Language code (ISO 639-1: en, de, fr, etc.)",
+              "title": "Language",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by category (earnings, merger, product, legal)",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by category (earnings, merger, product, legal)",
+              "title": "Category"
+            }
+          },
+          {
+            "description": "Response format (json, csv)",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "description": "Response format (json, csv)",
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+            "in": "query",
+            "name": "sec_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+              "title": "Sec Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewsResponse"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Response cache lifetime or no-store when caching is not permitted.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Server-Timing": {
+                "description": "Wall-clock layer and total durations in milliseconds.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Provider": {
+                "description": "Data provider, or upcoming+history for composed earnings.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Source": {
+                "description": "Layer or layers that supplied the response data.",
+                "schema": {
+                  "enum": [
+                    "redis",
+                    "postgres",
+                    "provider",
+                    "postgres+provider"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-FastAPI-Cache": {
+                "description": "Response-cache result; absent when the cache decorator is not used, caching is disabled or no-store is requested. MISS can also mean a no-cache refresh, a fresh response with TTL 0, or Redis cooldown.",
+                "schema": {
+                  "enum": [
+                    "HIT",
+                    "MISS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-MDH-Data-As-Of": {
+                "description": "UTC timestamp of the underlying data, when supplied with CSV output.",
+                "schema": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "The validated client request ID or a generated UUID4 hex ID.",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Company News",
+        "tags": [
+          "Companies"
+        ]
+      }
+    },
+    "/earnings/calendar": {
+      "get": {
+        "description": "Earnings events of up to 50 stocks in a date range, oldest first.\n\nUpcoming events come from the upcoming provider, past events from the history\nprovider (`kind` selects `upcoming`, `reported` or `all`). Providers with a\nmarket-wide calendar request it once for all symbols; per-symbol providers\n(`earningsapi`) use a day-calendar window plus per-symbol requests within their\nrequest budget. Revenue fields are filled where the provider delivers them. The calendar lists\n**announced dates only**: a company that has not announced yet has no event,\nand MDH never estimates a date. `meta.symbols` holds per symbol `status`\n(`ok`, `not_applicable`, `not_found`, `error`) and `history` (`complete`,\n`pending` when the provider budget was used up, `not_requested`).\n`meta.stale` is true when stored events were served because the provider\nfailed or its request budget is exhausted.\n\n- `GET /earnings/calendar?symbols=AAPL,MSFT&from=2026-11-17&to=2027-02-28`\n- CSV: `...&format=csv` (header `X-MDH-Data-As-Of`)",
+        "operationId": "get_earnings_calendar_earnings_calendar_get",
+        "parameters": [
+          {
+            "description": "Comma-separated stock symbols, 1-50 after de-duplication, e.g. `AAPL,MSFT`. ETFs are answered as `not_applicable`; index, future and option symbols (`I:SPX`, `F:ES`, `O:...`) are rejected with 422.",
+            "in": "query",
+            "name": "symbols",
+            "required": true,
+            "schema": {
+              "description": "Comma-separated stock symbols, 1-50 after de-duplication, e.g. `AAPL,MSFT`. ETFs are answered as `not_applicable`; index, future and option symbols (`I:SPX`, `F:ES`, `O:...`) are rejected with 422.",
+              "examples": [
+                "AAPL,MSFT,SPY"
+              ],
+              "title": "Symbols",
+              "type": "string"
+            }
+          },
+          {
+            "description": "First report date (default: today - 30 days).",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "First report date (default: today - 30 days).",
+              "title": "From"
+            }
+          },
+          {
+            "description": "Last report date (default: today + 90 days).",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Last report date (default: today + 90 days).",
+              "title": "To"
+            }
+          },
+          {
+            "description": "`all` (default), `upcoming` (announced, `reported: false`) or `reported` (`reported: true`). `upcoming` requests no history, `reported` no calendar.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "description": "`all` (default), `upcoming` (announced, `reported: false`) or `reported` (`reported: true`). `upcoming` requests no history, `reported` no calendar.",
+              "enum": [
+                "all",
+                "upcoming",
+                "reported"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Earnings provider (`alphavantage`, `earningsapi`, `financialdatasets`). Without it the upcoming default serves upcoming events and the history default reported ones.",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Earnings provider (`alphavantage`, `earningsapi`, `financialdatasets`). Without it the upcoming default serves upcoming events and the history default reported ones.",
+              "title": "Provider"
+            }
+          },
+          {
+            "description": "`json` or `csv`.",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "description": "`json` or `csv`.",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_list_EarningsEvent__"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Response cache lifetime or no-store when caching is not permitted.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Server-Timing": {
+                "description": "Wall-clock layer and total durations in milliseconds.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Provider": {
+                "description": "Data provider, or upcoming+history for composed earnings.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Source": {
+                "description": "Layer or layers that supplied the response data.",
+                "schema": {
+                  "enum": [
+                    "redis",
+                    "postgres",
+                    "provider",
+                    "postgres+provider"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-FastAPI-Cache": {
+                "description": "Response-cache result; absent when the cache decorator is not used, caching is disabled or no-store is requested. MISS can also mean a no-cache refresh, a fresh response with TTL 0, or Redis cooldown.",
+                "schema": {
+                  "enum": [
+                    "HIT",
+                    "MISS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-MDH-Data-As-Of": {
+                "description": "UTC timestamp of the underlying data, when supplied with CSV output.",
+                "schema": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "The validated client request ID or a generated UUID4 hex ID.",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Earnings Calendar",
+        "tags": [
+          "Earnings"
+        ]
+      }
+    },
+    "/earnings/next": {
+      "get": {
+        "description": "The next announced earnings event per symbol, in request order.\n\nOne row per requested symbol: `event` (earliest event on or after today in New\nYork, or `null`), `days_until`, `last_reported` (latest stored reported event,\nnever fetched by this endpoint) and `status` (`ok`, `none_scheduled`,\n`not_applicable` for ETFs). Answered from the provider's market-wide calendar\nonly: at most one provider request for all symbols and none for history.\n`date_status` of an event is what the provider states (`unknown` for Alpha\nVantage). Providers without upcoming dates answer 501.\n\n- `GET /earnings/next?symbols=AAPL,MSFT,SPY`",
+        "operationId": "get_next_earnings_earnings_next_get",
+        "parameters": [
+          {
+            "description": "Comma-separated stock symbols, 1-50 after de-duplication, e.g. `AAPL,MSFT`. ETFs are answered as `not_applicable`; index, future and option symbols (`I:SPX`, `F:ES`, `O:...`) are rejected with 422.",
+            "in": "query",
+            "name": "symbols",
+            "required": true,
+            "schema": {
+              "description": "Comma-separated stock symbols, 1-50 after de-duplication, e.g. `AAPL,MSFT`. ETFs are answered as `not_applicable`; index, future and option symbols (`I:SPX`, `F:ES`, `O:...`) are rejected with 422.",
+              "examples": [
+                "AAPL,MSFT,SPY"
+              ],
+              "title": "Symbols",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Earnings provider (`alphavantage`, `earningsapi`, `financialdatasets`). Without it the upcoming default serves upcoming events and the history default reported ones.",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Earnings provider (`alphavantage`, `earningsapi`, `financialdatasets`). Without it the upcoming default serves upcoming events and the history default reported ones.",
+              "title": "Provider"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_list_NextEarnings__"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Response cache lifetime or no-store when caching is not permitted.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Server-Timing": {
+                "description": "Wall-clock layer and total durations in milliseconds.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Provider": {
+                "description": "Data provider, or upcoming+history for composed earnings.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Source": {
+                "description": "Layer or layers that supplied the response data.",
+                "schema": {
+                  "enum": [
+                    "redis",
+                    "postgres",
+                    "provider",
+                    "postgres+provider"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-FastAPI-Cache": {
+                "description": "Response-cache result; absent when the cache decorator is not used, caching is disabled or no-store is requested. MISS can also mean a no-cache refresh, a fresh response with TTL 0, or Redis cooldown.",
+                "schema": {
+                  "enum": [
+                    "HIT",
+                    "MISS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "The validated client request ID or a generated UUID4 hex ID.",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Next Earnings",
+        "tags": [
+          "Earnings"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "Returns service health status.",
+        "operationId": "health_check_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health Check",
+        "tags": [
+          "Meta"
+        ]
+      }
+    },
+    "/market-status": {
+      "get": {
+        "description": "Returns current market status.",
+        "operationId": "get_market_status_market_status_get",
+        "parameters": [
+          {
+            "description": "Data provider (e.g., polygon, ibkr)",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Data provider (e.g., polygon, ibkr)",
+              "title": "Provider"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_MarketStatus_"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Response cache lifetime or no-store when caching is not permitted.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Server-Timing": {
+                "description": "Wall-clock layer and total durations in milliseconds.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Provider": {
+                "description": "Data provider, or upcoming+history for composed earnings.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Source": {
+                "description": "Layer or layers that supplied the response data.",
+                "schema": {
+                  "enum": [
+                    "redis",
+                    "postgres",
+                    "provider",
+                    "postgres+provider"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-FastAPI-Cache": {
+                "description": "Response-cache result; absent when the cache decorator is not used, caching is disabled or no-store is requested. MISS can also mean a no-cache refresh, a fresh response with TTL 0, or Redis cooldown.",
+                "schema": {
+                  "enum": [
+                    "HIT",
+                    "MISS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "The validated client request ID or a generated UUID4 hex ID.",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Market Status",
+        "tags": [
+          "Meta"
+        ]
+      }
+    },
+    "/metrics": {
+      "get": {
+        "description": "Expose Prometheus metrics for scraping.",
+        "operationId": "get_metrics_metrics_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain; version=0.0.4": {
+                "example": "# HELP mdh_http_requests_total Total HTTP requests handled by Market Data Hub.\n# TYPE mdh_http_requests_total counter\n"
+              }
+            },
+            "description": "Prometheus text exposition format"
+          }
+        },
+        "summary": "Get Metrics",
+        "tags": [
+          "Meta"
+        ]
+      }
+    },
+    "/options/{symbol}/chain": {
+      "get": {
+        "description": "Get option chain for a symbol and expiry.\n\nUse a stock/ETF (`AAPL`), index (`I:SPX`, `^SPX`), or futures root (`F:ES`).\nThe response `underlying_symbol` is canonical. For futures, the expiry and\ntrading class determine the underlying contract, not the front month.\n`ibkr` and `ibkrweb` support `F:ES` and `F:CL`. An unimplemented instrument\nor futures root returns 501. An ambiguous date returns 422 with the available classes.\nEvery option includes `option_root` when known. On an index expiry such as\nSPX/SPXW, several contracts can share a strike and right; CSV has one row\nper contract, including its root.\n\nQuery Parameters:\n- expiry: Required for futures; defaults to today for other underlyings\n- min_strike: Filter by minimum strike price\n- max_strike: Filter by maximum strike price\n- right: Filter by option type (\"call\" or \"put\")\n- market_data_type: 1=Live (requires Level 2 subscription), 2=Frozen (OPRA), 3=Delayed (default, free)\n- format: \"json\" (default) or \"csv\"\n\nNote:\n- If market_data_type is not specified, uses default from config (currently 3=Delayed)\n- Error 10091 warnings are normal if requesting data without proper subscription - system gracefully degrades",
+        "operationId": "get_option_chain_options__symbol__chain_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expiry",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expiry"
+            }
+          },
+          {
+            "description": "Minimum strike price to include",
+            "in": "query",
+            "name": "min_strike",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Minimum strike price to include",
+              "title": "Min Strike"
+            }
+          },
+          {
+            "description": "Maximum strike price to include",
+            "in": "query",
+            "name": "max_strike",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Maximum strike price to include",
+              "title": "Max Strike"
+            }
+          },
+          {
+            "description": "Filter by option type (call or put)",
+            "in": "query",
+            "name": "right",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "call",
+                    "put"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by option type (call or put)",
+              "title": "Right"
+            }
+          },
+          {
+            "description": "Market data type: 1=Live (Level 2), 2=Frozen, 3=Delayed (default, free)",
+            "in": "query",
+            "name": "market_data_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Market data type: 1=Live (Level 2), 2=Frozen, 3=Delayed (default, free)",
+              "title": "Market Data Type"
+            }
+          },
+          {
+            "description": "Options provider (e.g. ibkr, ibkrweb, schwab).",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Options provider (e.g. ibkr, ibkrweb, schwab).",
+              "title": "Provider"
+            }
+          },
+          {
+            "description": "Futures option class (case-insensitive); ignored for other underlyings.",
+            "in": "query",
+            "name": "trading_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Futures option class (case-insensitive); ignored for other underlyings.",
+              "title": "Trading Class"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+            "in": "query",
+            "name": "sec_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+              "title": "Sec Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_OptionChain_"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Response cache lifetime or no-store when caching is not permitted.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Server-Timing": {
+                "description": "Wall-clock layer and total durations in milliseconds.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Provider": {
+                "description": "Data provider, or upcoming+history for composed earnings.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Source": {
+                "description": "Layer or layers that supplied the response data.",
+                "schema": {
+                  "enum": [
+                    "redis",
+                    "postgres",
+                    "provider",
+                    "postgres+provider"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-FastAPI-Cache": {
+                "description": "Response-cache result; absent when the cache decorator is not used, caching is disabled or no-store is requested. MISS can also mean a no-cache refresh, a fresh response with TTL 0, or Redis cooldown.",
+                "schema": {
+                  "enum": [
+                    "HIT",
+                    "MISS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-MDH-Data-As-Of": {
+                "description": "UTC timestamp of the underlying data, when supplied with CSV output.",
+                "schema": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "The validated client request ID or a generated UUID4 hex ID.",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Option Chain",
+        "tags": [
+          "Options"
+        ]
+      }
+    },
+    "/options/{symbol}/chains": {
+      "get": {
+        "description": "Fetch bounded option chains for every listed expiry/root in an ET date/DTE window.",
+        "operationId": "get_option_chains_options__symbol__chains_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inclusive start date (ET; defaults to today)",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date (ET; defaults to today)",
+              "title": "From"
+            }
+          },
+          {
+            "description": "Inclusive end date, required for date windows",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date, required for date windows",
+              "title": "To"
+            }
+          },
+          {
+            "description": "Inclusive minimum calendar-day DTE in New York",
+            "in": "query",
+            "name": "dte_min",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive minimum calendar-day DTE in New York",
+              "title": "Dte Min"
+            }
+          },
+          {
+            "description": "Inclusive maximum calendar-day DTE",
+            "in": "query",
+            "name": "dte_max",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive maximum calendar-day DTE",
+              "title": "Dte Max"
+            }
+          },
+          {
+            "description": "Required inclusive minimum strike",
+            "in": "query",
+            "name": "min_strike",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Required inclusive minimum strike",
+              "title": "Min Strike"
+            }
+          },
+          {
+            "description": "Required inclusive maximum strike",
+            "in": "query",
+            "name": "max_strike",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Required inclusive maximum strike",
+              "title": "Max Strike"
+            }
+          },
+          {
+            "description": "Option side, or both",
+            "in": "query",
+            "name": "right",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "call",
+                    "put"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Option side, or both",
+              "title": "Right"
+            }
+          },
+          {
+            "description": "IBKR market data type (1 live, 2 frozen, 3 delayed)",
+            "in": "query",
+            "name": "market_data_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "IBKR market data type (1 live, 2 frozen, 3 delayed)",
+              "title": "Market Data Type"
+            }
+          },
+          {
+            "description": "Options provider override",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Options provider override",
+              "title": "Provider"
+            }
+          },
+          {
+            "description": "Opt in to marked unavailable expiries; default fails closed",
+            "in": "query",
+            "name": "allow_partial",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Opt in to marked unavailable expiries; default fails closed",
+              "title": "Allow Partial",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Response format",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "description": "Response format",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+            "in": "query",
+            "name": "sec_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+              "title": "Sec Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_OptionChainRange_"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Response cache lifetime or no-store when caching is not permitted.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Server-Timing": {
+                "description": "Wall-clock layer and total durations in milliseconds.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Provider": {
+                "description": "Data provider, or upcoming+history for composed earnings.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Source": {
+                "description": "Layer or layers that supplied the response data.",
+                "schema": {
+                  "enum": [
+                    "redis",
+                    "postgres",
+                    "provider",
+                    "postgres+provider"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-FastAPI-Cache": {
+                "description": "Response-cache result; absent when the cache decorator is not used, caching is disabled or no-store is requested. MISS can also mean a no-cache refresh, a fresh response with TTL 0, or Redis cooldown.",
+                "schema": {
+                  "enum": [
+                    "HIT",
+                    "MISS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-MDH-Data-As-Of": {
+                "description": "UTC timestamp of the underlying data, when supplied with CSV output.",
+                "schema": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "The validated client request ID or a generated UUID4 hex ID.",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Option Chains",
+        "tags": [
+          "Options"
+        ]
+      }
+    },
+    "/options/{symbol}/expirations": {
+      "get": {
+        "description": "List complete option expiry/root identities without fetching contracts.",
+        "operationId": "get_option_expirations_options__symbol__expirations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inclusive start date (ET; defaults to today)",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date (ET; defaults to today)",
+              "title": "From"
+            }
+          },
+          {
+            "description": "Inclusive end date, required for date windows",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date, required for date windows",
+              "title": "To"
+            }
+          },
+          {
+            "description": "Inclusive minimum calendar-day DTE",
+            "in": "query",
+            "name": "dte_min",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive minimum calendar-day DTE",
+              "title": "Dte Min"
+            }
+          },
+          {
+            "description": "Inclusive maximum calendar-day DTE",
+            "in": "query",
+            "name": "dte_max",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive maximum calendar-day DTE",
+              "title": "Dte Max"
+            }
+          },
+          {
+            "description": "Options provider override",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Options provider override",
+              "title": "Provider"
+            }
+          },
+          {
+            "description": "Response format",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "description": "Response format",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+            "in": "query",
+            "name": "sec_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+              "title": "Sec Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_list_ExpirationEntry__"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Response cache lifetime or no-store when caching is not permitted.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Server-Timing": {
+                "description": "Wall-clock layer and total durations in milliseconds.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Provider": {
+                "description": "Data provider, or upcoming+history for composed earnings.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Source": {
+                "description": "Layer or layers that supplied the response data.",
+                "schema": {
+                  "enum": [
+                    "redis",
+                    "postgres",
+                    "provider",
+                    "postgres+provider"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-FastAPI-Cache": {
+                "description": "Response-cache result; absent when the cache decorator is not used, caching is disabled or no-store is requested. MISS can also mean a no-cache refresh, a fresh response with TTL 0, or Redis cooldown.",
+                "schema": {
+                  "enum": [
+                    "HIT",
+                    "MISS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-MDH-Data-As-Of": {
+                "description": "UTC timestamp of the underlying data, when supplied with CSV output.",
+                "schema": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "The validated client request ID or a generated UUID4 hex ID.",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Option Expirations",
+        "tags": [
+          "Options"
+        ]
+      }
+    },
+    "/options/{symbol}/quote/{option_id}": {
+      "get": {
+        "description": "Get a specific option quote.\n\n`option_id` may carry the `O:` prefix (`O:AAPL250117C00150000`), which is\nstripped before the provider call.\nThe response includes `option_root` when known (e.g. SPXW rather than SPX).\n\nQuery Parameters:\n- market_data_type: 1=Live (requires Level 2 subscription), 2=Frozen (OPRA), 3=Delayed (default, free)\n- format: \"json\" (default) or \"csv\"\n\nNote:\n- If market_data_type is not specified, uses default from config (currently 3=Delayed)\n- Error 10091 warnings are normal if requesting data without proper subscription - system gracefully degrades",
+        "operationId": "get_option_quote_options__symbol__quote__option_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "option_id",
+            "required": true,
+            "schema": {
+              "title": "Option Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Market data type: 1=Live (Level 2), 2=Frozen, 3=Delayed (default, free)",
+            "in": "query",
+            "name": "market_data_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Market data type: 1=Live (Level 2), 2=Frozen, 3=Delayed (default, free)",
+              "title": "Market Data Type"
+            }
+          },
+          {
+            "description": "Options provider (e.g. ibkr, ibkrweb, schwab).",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Options provider (e.g. ibkr, ibkrweb, schwab).",
+              "title": "Provider"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+            "in": "query",
+            "name": "sec_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+              "title": "Sec Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_OptionQuote_"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Response cache lifetime or no-store when caching is not permitted.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Server-Timing": {
+                "description": "Wall-clock layer and total durations in milliseconds.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Provider": {
+                "description": "Data provider, or upcoming+history for composed earnings.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Source": {
+                "description": "Layer or layers that supplied the response data.",
+                "schema": {
+                  "enum": [
+                    "redis",
+                    "postgres",
+                    "provider",
+                    "postgres+provider"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-FastAPI-Cache": {
+                "description": "Response-cache result; absent when the cache decorator is not used, caching is disabled or no-store is requested. MISS can also mean a no-cache refresh, a fresh response with TTL 0, or Redis cooldown.",
+                "schema": {
+                  "enum": [
+                    "HIT",
+                    "MISS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-MDH-Data-As-Of": {
+                "description": "UTC timestamp of the underlying data, when supplied with CSV output.",
+                "schema": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "The validated client request ID or a generated UUID4 hex ID.",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Option Quote",
+        "tags": [
+          "Options"
+        ]
+      }
+    },
+    "/prices/{symbol}/history": {
+      "get": {
+        "description": "Get historical price bars.\n\nSymbol notation: `AAPL`, `I:SPX` / `^SPX`, `F:ES` (provider continuous\nfront-month series, unadjusted). Responses carry the canonical `symbol` and,\nwhere useful, the provider-native `source_instrument`.\n\nQuery Parameters:\n- interval: \"1d\" (default), \"1h\", \"5m\", etc.\n- start: Start date (default: 30 days ago)\n- end: End date (default: now)\n- format: \"json\" (default) or \"csv\"\n\nErrors: 501 when the hub does not implement the type for the provider,\n403 PROVIDER_NOT_ENTITLED when the subscription does not cover it.",
+        "operationId": "get_historical_prices_prices__symbol__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "interval",
+            "required": false,
+            "schema": {
+              "default": "1d",
+              "title": "Interval",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "description": "Include extended trading hours (pre-market/after-hours)",
+            "in": "query",
+            "name": "extended_hours",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Include extended trading hours (pre-market/after-hours)",
+              "title": "Extended Hours",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Price provider (e.g. ibkr, ibkrweb, lseg).",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Price provider (e.g. ibkr, ibkrweb, lseg).",
+              "title": "Provider"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+            "in": "query",
+            "name": "sec_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+              "title": "Sec Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_list_PriceBar__"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Response cache lifetime or no-store when caching is not permitted.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Server-Timing": {
+                "description": "Wall-clock layer and total durations in milliseconds.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Provider": {
+                "description": "Data provider, or upcoming+history for composed earnings.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Source": {
+                "description": "Layer or layers that supplied the response data.",
+                "schema": {
+                  "enum": [
+                    "redis",
+                    "postgres",
+                    "provider",
+                    "postgres+provider"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-FastAPI-Cache": {
+                "description": "Response-cache result; absent when the cache decorator is not used, caching is disabled or no-store is requested. MISS can also mean a no-cache refresh, a fresh response with TTL 0, or Redis cooldown.",
+                "schema": {
+                  "enum": [
+                    "HIT",
+                    "MISS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-MDH-Data-As-Of": {
+                "description": "UTC timestamp of the underlying data, when supplied with CSV output.",
+                "schema": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "The validated client request ID or a generated UUID4 hex ID.",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Historical Prices",
+        "tags": [
+          "Prices"
+        ]
+      }
+    },
+    "/prices/{symbol}/last": {
+      "get": {
+        "description": "Get the latest price quote for a symbol.\n\nSymbol notation: `AAPL` (stock/ETF), `I:SPX` or `^SPX` (index), `F:ES`\n(front-month future). The response `symbol` is the canonical form. The optional\n`sec_type` query parameter (stock, etf, index, future) is accepted for legacy\nclients and must agree with any prefix.\n\nQuery Parameters:\n- market_data_type: 1=Live (Level 2), 2=Frozen, 3=Delayed (default, free)\n- format: \"json\" (default) or \"csv\"\n\nErrors:\n- 501: the provider has no hub implementation for this instrument type\n- 403 PROVIDER_NOT_ENTITLED: the provider subscription does not cover it\n\nProvider notes:\n- IBKR: honors `market_data_type`; Level 1 requires a subscription\n- LSEG: ignores `market_data_type` and returns latest daily summary (historical_pricing)",
+        "operationId": "get_last_price_prices__symbol__last_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Data provider (e.g. ibkr, ibkrweb, lseg). LSEG ignores market_data_type.",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Data provider (e.g. ibkr, ibkrweb, lseg). LSEG ignores market_data_type.",
+              "title": "Provider"
+            }
+          },
+          {
+            "description": "IBKR market data type: 1=Live, 2=Frozen, 3=Delayed (default), 4=Delayed Frozen. ibkrweb checks the gateway's delivered type.",
+            "in": "query",
+            "name": "market_data_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "IBKR market data type: 1=Live, 2=Frozen, 3=Delayed (default), 4=Delayed Frozen. ibkrweb checks the gateway's delivered type.",
+              "title": "Market Data Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+            "in": "query",
+            "name": "sec_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+              "title": "Sec Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_PriceQuote_"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Response cache lifetime or no-store when caching is not permitted.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Server-Timing": {
+                "description": "Wall-clock layer and total durations in milliseconds.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Provider": {
+                "description": "Data provider, or upcoming+history for composed earnings.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Source": {
+                "description": "Layer or layers that supplied the response data.",
+                "schema": {
+                  "enum": [
+                    "redis",
+                    "postgres",
+                    "provider",
+                    "postgres+provider"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-FastAPI-Cache": {
+                "description": "Response-cache result; absent when the cache decorator is not used, caching is disabled or no-store is requested. MISS can also mean a no-cache refresh, a fresh response with TTL 0, or Redis cooldown.",
+                "schema": {
+                  "enum": [
+                    "HIT",
+                    "MISS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-MDH-Data-As-Of": {
+                "description": "UTC timestamp of the underlying data, when supplied with CSV output.",
+                "schema": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "The validated client request ID or a generated UUID4 hex ID.",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Last Price",
+        "tags": [
+          "Prices"
+        ]
+      }
+    },
+    "/providers": {
+      "get": {
+        "description": "Lists enabled providers per capability and the configured defaults.\n\n`available` is derived from the providers currently enabled in the Admin UI;\na provider is listed under every capability it implements (price, company,\noptions, news, volatility, earnings_upcoming, earnings_history, earnings).\n\nNote: IBKR company data is limited to contract details. For detailed fundamentals, use LSEG.\nNote: Mock provider provides test data for development and testing.\nNote: Finnhub provides real-time news with sentiment analysis.",
+        "operationId": "list_providers_providers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_ProvidersResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Providers",
+        "tags": [
+          "Meta"
+        ]
+      }
+    },
+    "/volatility/{symbol}": {
+      "get": {
+        "description": "Underlying IV in annualized decimal fractions (0.2676 = 26.76%), four places.\n\nSymbol notation: `AAPL`, `I:SPX` / `^SPX` (index), `F:ES` (future). The\noptional `sec_type` (case-insensitive) must agree with any prefix. The\nresponse `symbol` is canonical. 501 = the hub has no implementation for the\ntype at this provider; 403 PROVIDER_NOT_ENTITLED = the subscription lacks it.\n\nLSEG is end-of-day (indices update roughly hourly): stocks/ETFs/indices use\n`{SYMBOL}ATMIV.U` (OPRA); futures use `{ROOT}ATMIV` without `.U`. `ric` is\nan explicit LSEG instrument override, e.g. GDAXATMIV.EX, and skips market\nvalidation. IBKR uses its live/delayed 30-day model and rejects `ric`.\nUnsupported tenors are null; this endpoint does not change price quotes.",
+        "operationId": "get_implied_volatility_volatility__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "LSEG-only explicit ATMIV RIC, returned verbatim and exempt from market validation.",
+            "in": "query",
+            "name": "ric",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "LSEG-only explicit ATMIV RIC, returned verbatim and exempt from market validation.",
+              "title": "Ric"
+            }
+          },
+          {
+            "description": "Volatility provider override: lseg, ibkr or ibkrweb; otherwise the configured default.",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Volatility provider override: lseg, ibkr or ibkrweb; otherwise the configured default.",
+              "title": "Provider"
+            }
+          },
+          {
+            "description": "JSON envelope or CSV attachment; IV values remain decimal fractions.",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "description": "JSON envelope or CSV attachment; IV values remain decimal fractions.",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+            "in": "query",
+            "name": "sec_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+              "title": "Sec Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_VolatilitySnapshot_"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Response cache lifetime or no-store when caching is not permitted.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Server-Timing": {
+                "description": "Wall-clock layer and total durations in milliseconds.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Provider": {
+                "description": "Data provider, or upcoming+history for composed earnings.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Source": {
+                "description": "Layer or layers that supplied the response data.",
+                "schema": {
+                  "enum": [
+                    "redis",
+                    "postgres",
+                    "provider",
+                    "postgres+provider"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-FastAPI-Cache": {
+                "description": "Response-cache result; absent when the cache decorator is not used, caching is disabled or no-store is requested. MISS can also mean a no-cache refresh, a fresh response with TTL 0, or Redis cooldown.",
+                "schema": {
+                  "enum": [
+                    "HIT",
+                    "MISS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-MDH-Data-As-Of": {
+                "description": "UTC timestamp of the underlying data, when supplied with CSV output.",
+                "schema": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "The validated client request ID or a generated UUID4 hex ID.",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Implied Volatility",
+        "tags": [
+          "Volatility"
+        ]
+      }
+    },
+    "/volatility/{symbol}/history": {
+      "get": {
+        "description": "Daily end-of-day underlying IV, in four-place decimal fractions.\n\nSymbol notation as for the snapshot (`I:SPX`, `F:ES`); IBKR futures history\nis unsupported (501).\n\nThe default range is end minus 365 calendar days through today. LSEG OPRA\nrecords use `.U`, futures omit it, and `ric` overrides the instrument.\nIBKR only supports stock/ETF/index history and a 30-day tenor. Missing\npoints are omitted and results are ascending. Use one provider consistently.",
+        "operationId": "get_implied_volatility_history_volatility__symbol__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "First daily point (default end minus 365 calendar days).",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "First daily point (default end minus 365 calendar days).",
+              "title": "Start"
+            }
+          },
+          {
+            "description": "Last daily point (default today).",
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Last daily point (default today).",
+              "title": "End"
+            }
+          },
+          {
+            "description": "Constant-maturity IV tenor: 30, 60 or 90 days; IBKR supports only 30.",
+            "in": "query",
+            "name": "tenor_days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "description": "Constant-maturity IV tenor: 30, 60 or 90 days; IBKR supports only 30.",
+              "enum": [
+                30,
+                60,
+                90
+              ],
+              "title": "Tenor Days",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "LSEG-only explicit ATMIV instrument override.",
+            "in": "query",
+            "name": "ric",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "LSEG-only explicit ATMIV instrument override.",
+              "title": "Ric"
+            }
+          },
+          {
+            "description": "Volatility history provider: lseg or ibkr. ibkrweb supports snapshots only.",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Volatility history provider: lseg or ibkr. ibkrweb supports snapshots only.",
+              "title": "Provider"
+            }
+          },
+          {
+            "description": "JSON envelope or CSV attachment; IV values remain decimal fractions.",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "description": "JSON envelope or CSV attachment; IV values remain decimal fractions.",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+            "in": "query",
+            "name": "sec_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+              "title": "Sec Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_VolatilityHistory_"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Response cache lifetime or no-store when caching is not permitted.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Server-Timing": {
+                "description": "Wall-clock layer and total durations in milliseconds.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Provider": {
+                "description": "Data provider, or upcoming+history for composed earnings.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Source": {
+                "description": "Layer or layers that supplied the response data.",
+                "schema": {
+                  "enum": [
+                    "redis",
+                    "postgres",
+                    "provider",
+                    "postgres+provider"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-FastAPI-Cache": {
+                "description": "Response-cache result; absent when the cache decorator is not used, caching is disabled or no-store is requested. MISS can also mean a no-cache refresh, a fresh response with TTL 0, or Redis cooldown.",
+                "schema": {
+                  "enum": [
+                    "HIT",
+                    "MISS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-MDH-Data-As-Of": {
+                "description": "UTC timestamp of the underlying data, when supplied with CSV output.",
+                "schema": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "The validated client request ID or a generated UUID4 hex ID.",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Implied Volatility History",
+        "tags": [
+          "Volatility"
+        ]
+      }
+    },
+    "/volatility/{symbol}/stats": {
+      "get": {
+        "description": "IV Rank and IV Percentile over the last window daily points (default 252).\n\nCurrent/min/max IV are four-place decimal fractions; IVR/IVP are 0–100\nwith two places. IVR is sensitive to single outlier days; IVP is robust\nand counts strictly lower prior points, excluding current. There is no\noutlier filtering. Flat windows have null IVR; fewer than 20 points is 404.\nLSEG history is end-of-day; `.U` means OPRA, not futures. `ric` is LSEG-only.",
+        "operationId": "get_implied_volatility_stats_volatility__symbol__stats_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Requested daily trading points (20–756); fewer available points may be used.",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "default": 252,
+              "description": "Requested daily trading points (20–756); fewer available points may be used.",
+              "maximum": 756,
+              "minimum": 20,
+              "title": "Window",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "IV tenor: 30, 60 or 90 days; IBKR supports only 30.",
+            "in": "query",
+            "name": "tenor_days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "description": "IV tenor: 30, 60 or 90 days; IBKR supports only 30.",
+              "enum": [
+                30,
+                60,
+                90
+              ],
+              "title": "Tenor Days",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "LSEG-only explicit ATMIV instrument override.",
+            "in": "query",
+            "name": "ric",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "LSEG-only explicit ATMIV instrument override.",
+              "title": "Ric"
+            }
+          },
+          {
+            "description": "Volatility history provider: lseg or ibkr. ibkrweb supports snapshots only.",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Volatility history provider: lseg or ibkr. ibkrweb supports snapshots only.",
+              "title": "Provider"
+            }
+          },
+          {
+            "description": "JSON envelope or CSV attachment; ranks are 0–100 and IV is fractional.",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "description": "JSON envelope or CSV attachment; ranks are 0–100 and IV is fractional.",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+            "in": "query",
+            "name": "sec_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional instrument type (case-insensitive): stock, etf, index, future or option. Prefer the symbol prefix: F:ES, I:SPX, ^SPX.",
+              "title": "Sec Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_VolatilityStats_"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "Response cache lifetime or no-store when caching is not permitted.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Server-Timing": {
+                "description": "Wall-clock layer and total durations in milliseconds.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Provider": {
+                "description": "Data provider, or upcoming+history for composed earnings.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Data-Source": {
+                "description": "Layer or layers that supplied the response data.",
+                "schema": {
+                  "enum": [
+                    "redis",
+                    "postgres",
+                    "provider",
+                    "postgres+provider"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-FastAPI-Cache": {
+                "description": "Response-cache result; absent when the cache decorator is not used, caching is disabled or no-store is requested. MISS can also mean a no-cache refresh, a fresh response with TTL 0, or Redis cooldown.",
+                "schema": {
+                  "enum": [
+                    "HIT",
+                    "MISS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-MDH-Data-As-Of": {
+                "description": "UTC timestamp of the underlying data, when supplied with CSV output.",
+                "schema": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "The validated client request ID or a generated UUID4 hex ID.",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Implied Volatility Stats",
+        "tags": [
+          "Volatility"
+        ]
+      }
+    }
+  }
+}

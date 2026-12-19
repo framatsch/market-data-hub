@@ -47,6 +47,48 @@ jobs:
       - name: Run tests
         run: uv run pytest tests/unit/ --maxfail=1 --disable-warnings
 
+  api-contract:
+    name: API contract (breaking changes)
+    runs-on: ubuntu-latest
+    if: "!startsWith(github.ref, 'refs/tags/')"
+    env:
+      OASDIFF_VERSION: "1.46.0"
+      # SHA-256 of oasdiff_<version>_linux_amd64.tar.gz from the release's checksums.txt.
+      # Must be set when bumping OASDIFF_VERSION; the job fails on any mismatch.
+      OASDIFF_SHA256: "f426537c8798109d096d2b72e63b02bfcc1de03f3b732c215032b872f76b39c9"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install pinned oasdiff
+        run: |
+          archive="oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/${archive}"
+          echo "${OASDIFF_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/oasdiff-bin"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/oasdiff-bin" oasdiff
+          echo "OASDIFF_BIN=$RUNNER_TEMP/oasdiff-bin/oasdiff" >> "$GITHUB_ENV"
+
+      - name: Resolve base ref
+        id: base
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="origin/${{ github.base_ref }}"
+          else
+            BASE="${{ github.event.before }}"
+            if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] \
+               || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+              BASE="HEAD~1"
+            fi
+          fi
+          echo "ref=$BASE" >> "$GITHUB_OUTPUT"
+
+      - name: Check public REST contract
+        run: python3 tools/check_api_breaking.py --base "${{ steps.base.outputs.ref }}"
+
   build-and-push:
     name: Build and Push Docker Image
     runs-on: ubuntu-latest

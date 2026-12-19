@@ -227,7 +227,9 @@ async def get_option_chain(
 
 
 @router.get(
-    "/{symbol}/quote/{option_id}", responses={200: {"headers": CSV_RESPONSE_HEADERS}}
+    "/{symbol}/quote/{option_id}",
+    response_model=ResponseEnvelope[OptionQuote],
+    responses={200: {"headers": CSV_RESPONSE_HEADERS}},
 )
 async def get_option_quote(
     symbol: QuoteUnderlying,

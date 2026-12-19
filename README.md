@@ -349,4 +349,6 @@ python skills/lint_check.py --all
 uv run pytest --maxfail=1 --disable-warnings
 ```
 
+**API contract:** the public REST contract is committed as `openapi/openapi.json` (generated with `uv run python tools/export_openapi.py`; admin routes excluded). CI compares it against the base branch with `oasdiff` (`openapi/oasdiff-severity.txt` also treats removed or relaxed defaulted response fields as breaking) and fails on breaking changes unless `CHANGELOG.md` `## [Unreleased]` adds a `BREAKING` line.
+
 API docs: Swagger UI at `/docs`, ReDoc at `/redoc`. News API details: [doc/news-api-guide.md](doc/news-api-guide.md).

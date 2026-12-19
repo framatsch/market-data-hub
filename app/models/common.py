@@ -67,3 +67,34 @@ class MarketStatus(BaseModel):
     exchanges: dict[str, str] | None = None
     server_time: datetime
     provider: str
+
+
+class ProviderDefaults(BaseModel):
+    """Configured default provider per capability (`null` when none is set)."""
+
+    price: str | None = None
+    company: str | None = None
+    options: str | None = None
+    news: str | None = None
+    volatility: str | None = None
+    earnings_upcoming: str | None = None
+    earnings_history: str | None = None
+    earnings: str | None = None
+
+
+class AvailableProviders(BaseModel):
+    """Enabled provider names per capability."""
+
+    price: list[str] = []
+    company: list[str] = []
+    options: list[str] = []
+    news: list[str] = []
+    volatility: list[str] = []
+    earnings_upcoming: list[str] = []
+    earnings_history: list[str] = []
+    earnings: list[str] = []
+
+
+class ProvidersResponse(BaseModel):
+    defaults: ProviderDefaults
+    available: AvailableProviders

@@ -23,7 +23,12 @@ from starlette.responses import Response
 from app.cache import cache
 from app.config import APP_VERSION, settings
 from app.dependencies import PriceServiceDep
-from app.models.common import HealthResponse, MarketStatus, ResponseEnvelope
+from app.models.common import (
+    HealthResponse,
+    MarketStatus,
+    ProvidersResponse,
+    ResponseEnvelope,
+)
 from app.observability.headers import DATA_RESPONSE_HEADERS
 from app.observability.metrics import metrics_response
 from app.providers.registry import get_registry
@@ -80,7 +85,7 @@ async def get_market_status(
     return ResponseEnvelope(data=status)
 
 
-@router.get("/providers", response_model=ResponseEnvelope[dict[str, Any]])
+@router.get("/providers", response_model=ResponseEnvelope[ProvidersResponse])
 async def list_providers() -> Any:
     """Lists enabled providers per capability and the configured defaults.
 
