@@ -20,11 +20,19 @@ Complete responses of `GET /options/{symbol}/chains` SHALL be cached for JSON an
 - **THEN** it expires by that midnight, so a response after midnight recalculates `dte` and revalidates the future-only start
 
 ### Requirement: Independent single and range option caches
-`GET /options/{symbol}/chain` SHALL continue to use its existing `mdh:options:chain:*` keys. The new `/chains` endpoint SHALL neither read those single-chain entries nor write to them; single-chain requests SHALL likewise not read range keys. The two endpoints retain independent cache values and TTLs in this release.
+`GET /options/{symbol}/chain` SHALL use only its `mdh:options:chain:*` keys, `GET /options/{symbol}/chains` SHALL use only `mdh:options:chains:*`, and `GET /options/{symbol}/expirations` SHALL use only `mdh:options:expirations:*`. The same isolation SHALL apply to HTTP JSON, HTTP CSV, and the MCP tools (`get_option_chain`, `get_option_chains`, `get_option_expirations`, whose entries carry `channel=mcp`). No mode SHALL read, derive, write through, extend, or invalidate a quote-bearing response entry of another mode, and MDH SHALL NOT introduce a shared domain-level option-chain cache across these modes. Each mode SHALL retain its own TTL policy (`/chain` keeps the option-chain TTL with market-closed extension and no ET-midnight cap; `/chains` and `/expirations` keep their ET-midnight cap). This isolation is permanent unless lifted by a separate OpenSpec change. Provider-internal non-quote identity caches (such as `mdh:ibkrweb:optmaturities:*`) are outside this requirement.
 
 #### Scenario: Range does not fill single-chain cache
 - **WHEN** a range containing 2027-01-29 has been served and `/options/SPY/chain?expiry=2027-01-29` is requested for the first time
 - **THEN** the single-chain request is a cache MISS and invokes its normal provider path
+
+#### Scenario: Single chain does not serve a range
+- **WHEN** `/options/SPY/chain?expiry=2027-01-29&provider=schwab` has been cached and `/options/SPY/chains?from=2027-01-29&to=2027-01-29&min_strike=550&max_strike=600&provider=schwab` is requested
+- **THEN** the range request is a cache MISS, invokes its range provider path, and leaves the single-chain entry value and TTL unchanged
+
+#### Scenario: CSV and MCP option-chain modes stay isolated
+- **WHEN** a range is cached via `format=csv` or MCP `get_option_chains`, and the single-expiry route or MCP `get_option_chain` is then requested for an expiry in that window (or in reverse order)
+- **THEN** the second request is a cache MISS, invokes its own service path, keeps its own response shape, and reads or writes only its own route prefix
 
 ### Requirement: Option expirations caching
 `GET /options/{symbol}/expirations` SHALL be cached for JSON and CSV under `mdh:options:expirations:{symbol}:{query_params}`, with `from`/`to` resolved as for range chains. Window validation SHALL run before cache lookup. The TTL SHALL be the runtime policy field `option_expirations_seconds` (default 3600 s, env `CACHE_TTL_OPTION_EXPIRATIONS_SECONDS`) with the market-closed extension, **capped at the next ET midnight**, including for absolute windows. A TTL of zero SHALL disable caching. The policy field SHALL be editable through the admin cache policy endpoint and Admin UI.
