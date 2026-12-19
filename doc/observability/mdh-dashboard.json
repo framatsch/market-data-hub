@@ -23,14 +23,15 @@
   "uid": "mdh-data-sources",
   "title": "MDH – Data Sources & Latency",
   "tags": [
-    "mdh",
-    "market-data-hub",
     "cache",
-    "latency"
+    "latency",
+    "market-data-hub",
+    "mdh",
+    "providers"
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "refresh": "1m",
   "graphTooltip": 1,
   "time": {
@@ -260,7 +261,7 @@
     {
       "id": 1,
       "type": "row",
-      "title": "Row A — Overview",
+      "title": "Row A — Overview: health at a glance",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -282,7 +283,7 @@
         "x": 0,
         "y": 1,
         "w": 4,
-        "h": 4
+        "h": 5
       },
       "targets": [
         {
@@ -324,12 +325,72 @@
           "calcs": [
             "lastNotNull"
           ]
+        },
+        "textMode": "value"
+      },
+      "description": "Successful data requests (2xx/304) in the selected time range. Counts, not a rate, so short bursts stay visible."
+    },
+    {
+      "id": 41,
+      "type": "stat",
+      "title": "A1b Peak req/s (1m)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "max_over_time(sum(rate(mdh_data_requests_total{channel=~\"$channel\", route=~\"$route\", provider=~\"$provider\", source=~\"$source\"}[1m]))[$__range:1m])",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "catalogue_id": "peak_rps_1m"
         }
-      }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "text"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "description": "Highest 1-minute request rate inside the time range — shows bursts that a range average hides."
     },
     {
       "id": 3,
-      "type": "stat",
+      "type": "gauge",
       "title": "A2 Redis hit ratio",
       "datasource": {
         "type": "prometheus",
@@ -339,7 +400,7 @@
         "x": 8,
         "y": 1,
         "w": 4,
-        "h": 4
+        "h": 5
       },
       "targets": [
         {
@@ -387,80 +448,30 @@
                 "color": "green"
               }
             ]
-          }
+          },
+          "min": 0,
+          "max": 1
         },
         "overrides": []
       },
       "options": {
-        "colorMode": "value",
-        "graphMode": "none",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
-          ]
-        }
-      }
-    },
-    {
-      "id": 41,
-      "type": "stat",
-      "title": "A1b Peak req/s (1m)",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "gridPos": {
-        "x": 4,
-        "y": 1,
-        "w": 4,
-        "h": 4
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "refId": "A",
-          "expr": "max_over_time(sum(rate(mdh_data_requests_total{channel=~\"$channel\", route=~\"$route\", provider=~\"$provider\", source=~\"$source\"}[1m]))[$__range:1m])",
-          "editorMode": "code",
-          "instant": true,
-          "range": false,
-          "catalogue_id": "peak_rps_1m"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "reqps",
-          "decimals": 2,
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "value": null,
-                "color": "text"
-              }
-            ]
-          }
+          ],
+          "fields": "",
+          "values": false
         },
-        "overrides": []
+        "showThresholdMarkers": true,
+        "showThresholdLabels": false,
+        "minVizWidth": 75,
+        "minVizHeight": 75
       },
-      "options": {
-        "colorMode": "none",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      }
+      "description": "Share of answers served straight from the Redis response cache. Green ≥ 80 %, orange ≥ 50 %, red below."
     },
     {
       "id": 4,
-      "type": "stat",
+      "type": "gauge",
       "title": "A3 PostgreSQL share (store only)",
       "datasource": {
         "type": "prometheus",
@@ -470,7 +481,7 @@
         "x": 12,
         "y": 1,
         "w": 4,
-        "h": 4
+        "h": 5
       },
       "targets": [
         {
@@ -501,26 +512,42 @@
               }
             }
           ],
+          "min": 0,
+          "max": 1,
           "color": {
             "mode": "fixed",
             "fixedColor": "blue"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "blue"
+              }
+            ]
           }
         },
         "overrides": []
       },
       "options": {
-        "colorMode": "value",
-        "graphMode": "none",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
-          ]
-        }
-      }
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdMarkers": true,
+        "showThresholdLabels": false,
+        "minVizWidth": 75,
+        "minVizHeight": 75
+      },
+      "description": "Share of answers served from the PostgreSQL history store alone (no provider call). Informational, no target."
     },
     {
       "id": 5,
-      "type": "stat",
+      "type": "gauge",
       "title": "A4 Provider involvement",
       "datasource": {
         "type": "prometheus",
@@ -530,7 +557,7 @@
         "x": 16,
         "y": 1,
         "w": 4,
-        "h": 4
+        "h": 5
       },
       "targets": [
         {
@@ -577,19 +604,26 @@
                 "color": "red"
               }
             ]
-          }
+          },
+          "min": 0,
+          "max": 1
         },
         "overrides": []
       },
       "options": {
-        "colorMode": "value",
-        "graphMode": "none",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
-          ]
-        }
-      }
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdMarkers": true,
+        "showThresholdLabels": false,
+        "minVizWidth": 75,
+        "minVizHeight": 75
+      },
+      "description": "Share of answers that needed a live provider call (source provider or postgres+provider). Lower is better: green < 30 %, red ≥ 60 %."
     },
     {
       "id": 6,
@@ -603,7 +637,7 @@
         "x": 20,
         "y": 1,
         "w": 4,
-        "h": 4
+        "h": 5
       },
       "targets": [
         {
@@ -713,7 +747,8 @@
           "values": false
         },
         "textMode": "value_and_name"
-      }
+      },
+      "description": "p95 of total server time until response start for the current selection, with the sample count n. Green < 250 ms, red ≥ 1 s."
     },
     {
       "id": 7,
@@ -725,7 +760,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 5,
+        "y": 6,
         "w": 4,
         "h": 4
       },
@@ -780,14 +815,16 @@
         "overrides": []
       },
       "options": {
-        "colorMode": "value",
+        "colorMode": "background",
         "graphMode": "none",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
           ]
-        }
-      }
+        },
+        "textMode": "value"
+      },
+      "description": "Provider calls ending in error, timeout or rate_limited divided by all provider calls. Green < 1 %, red ≥ 5 %."
     },
     {
       "id": 8,
@@ -800,7 +837,7 @@
       },
       "gridPos": {
         "x": 4,
-        "y": 5,
+        "y": 6,
         "w": 4,
         "h": 4
       },
@@ -854,13 +891,14 @@
         "overrides": []
       },
       "options": {
-        "colorMode": "value",
+        "colorMode": "background",
         "graphMode": "none",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
           ]
-        }
+        },
+        "textMode": "value"
       }
     },
     {
@@ -873,7 +911,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 5,
+        "y": 6,
         "w": 4,
         "h": 4
       },
@@ -914,27 +952,569 @@
         "overrides": []
       },
       "options": {
-        "colorMode": "value",
+        "colorMode": "background",
         "graphMode": "none",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
           ]
+        },
+        "textMode": "value"
+      },
+      "description": "HTTP 429 responses received from upstream providers in the range. Anything above 0 is red: a provider budget is exhausted."
+    },
+    {
+      "id": 51,
+      "type": "stat",
+      "title": "A9 Requests/s (trend)",
+      "description": "Average data requests per second in the range with the trend as sparkline.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 6,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "sum(rate(mdh_data_requests_total{channel=~\"$channel\", route=~\"$route\", provider=~\"$provider\", source=~\"$source\"}[$__rate_interval]))",
+          "editorMode": "code",
+          "instant": false,
+          "range": true,
+          "legendFormat": "req/s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "–",
+                  "index": 0
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "mean"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 52,
+      "type": "stat",
+      "title": "A10 HTTP 5xx ratio",
+      "description": "Share of HTTP responses with status 5xx (all API routes except health, metrics and admin). Data panels only count successful requests — this one shows the failures. Not filtered by the route variable (different route labels).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 6,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "(sum(increase(mdh_http_requests_total{provider=~\"$provider\", route!~\"health|metrics|admin\", status_class=\"5xx\"}[$__range])) or vector(0)) / sum(increase(mdh_http_requests_total{provider=~\"$provider\", route!~\"health|metrics|admin\"}[$__range]))",
+          "editorMode": "code",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "–",
+                  "index": 0
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 0.005,
+                "color": "orange"
+              },
+              {
+                "value": 0.02,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 53,
+      "type": "stat",
+      "title": "A11 IBKR Web session",
+      "description": "Current gateway session state of the IBKR Web provider (mdh_provider_session_state). ready = green; brokerage_pending, competing, rate_limited = orange; login_required, unreachable = red. n/a = provider not enabled.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 6,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "max by (state) (mdh_provider_session_state{provider=\"ibkrweb\"}) == 1",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{state}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "n/a",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#525866"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ready"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "brokerage_pending"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "competing"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "rate_limited"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "login_required"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "unreachable"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "unknown"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#525866"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         }
       }
     },
     {
       "id": 9,
       "type": "row",
-      "title": "Row B — Cache & source distribution",
+      "title": "Row B — Cache & source distribution: where do answers come from?",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 9,
+        "y": 10,
         "w": 24,
         "h": 1
       },
       "panels": []
+    },
+    {
+      "id": 54,
+      "type": "piechart",
+      "title": "B6 Answer source mix",
+      "description": "Where answers came from in the time range. Ideal: a large green (Redis) slice, small orange/purple (live provider) slices.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 11,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "sum by (source) (increase(mdh_data_requests_total{channel=~\"$channel\", route=~\"$route\", provider=~\"$provider\"}[$__range]))",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{source}}",
+          "catalogue_id": "data_count_by_source"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "redis"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "postgres"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "provider"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "postgres+provider"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "pieType": "donut",
+        "displayLabels": [
+          "percent"
+        ],
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "values": [
+            "value",
+            "percent"
+          ]
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 55,
+      "type": "piechart",
+      "title": "B7 Cache status mix",
+      "description": "Redis response-cache outcome in the time range: hit (served from Redis), miss (loaded and cached), bypass (route without response cache).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 11,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "sum by (cache_status) (increase(mdh_data_requests_total{channel=~\"$channel\", route=~\"$route\", provider=~\"$provider\"}[$__range]))",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{cache_status}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "hit"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "miss"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "bypass"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "pieType": "donut",
+        "displayLabels": [
+          "percent"
+        ],
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "values": [
+            "value",
+            "percent"
+          ]
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
     },
     {
       "id": 10,
@@ -945,8 +1525,8 @@
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
-        "x": 0,
-        "y": 10,
+        "x": 12,
+        "y": 11,
         "w": 12,
         "h": 8
       },
@@ -986,8 +1566,10 @@
               "mode": "normal",
               "group": "A"
             },
-            "fillOpacity": 60,
-            "lineWidth": 1
+            "fillOpacity": 70,
+            "lineWidth": 1,
+            "gradientMode": "opacity",
+            "lineInterpolation": "smooth"
           }
         },
         "overrides": [
@@ -1055,108 +1637,16 @@
       },
       "options": {
         "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "mean"
-          ]
-        }
-      }
-    },
-    {
-      "id": 11,
-      "type": "timeseries",
-      "title": "B2 Cache status rate",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 10,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "refId": "A",
-          "expr": "sum by (cache_status) (rate(mdh_data_requests_total{channel=~\"$channel\", route=~\"$route\", provider=~\"$provider\"}[$__rate_interval]))",
-          "editorMode": "code",
-          "instant": false,
-          "range": true,
-          "legendFormat": "{{cache_status}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "reqps",
-          "custom": {
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            },
-            "fillOpacity": 40,
-            "lineWidth": 1
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "hit"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "green"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "miss"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "orange"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "bypass"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "text"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
         }
-      }
+      },
+      "description": "Share of each data source over time (stacked to 100 %). A growing orange/purple band means more live provider calls."
     },
     {
       "id": 12,
@@ -1168,7 +1658,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 18,
+        "y": 19,
         "w": 12,
         "h": 9
       },
@@ -1262,7 +1752,8 @@
             ]
           }
         ]
-      }
+      },
+      "description": "Per route: which share of answers came from which data source in the time range."
     },
     {
       "id": 13,
@@ -1274,7 +1765,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 18,
+        "y": 19,
         "w": 12,
         "h": 9
       },
@@ -1317,11 +1808,12 @@
         },
         "color": {
           "mode": "scheme",
-          "scheme": "Oranges",
+          "scheme": "Spectral",
           "fill": "dark-orange",
           "scale": "exponential",
-          "exponent": 0.5,
-          "steps": 64
+          "exponent": 0.4,
+          "steps": 64,
+          "reverse": true
         },
         "cellGap": 1,
         "legend": {
@@ -1329,13 +1821,14 @@
         },
         "tooltip": {
           "mode": "single",
-          "yHistogram": false
+          "yHistogram": true,
+          "showColorScale": true
         }
       }
     },
     {
       "id": 14,
-      "type": "table",
+      "type": "barchart",
       "title": "B5 Requests by route and source",
       "datasource": {
         "type": "prometheus",
@@ -1343,9 +1836,9 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 27,
-        "w": 24,
-        "h": 8
+        "y": 28,
+        "w": 12,
+        "h": 9
       },
       "targets": [
         {
@@ -1367,7 +1860,8 @@
           "options": {
             "columnField": "source",
             "rowField": "route",
-            "valueField": "Value"
+            "valueField": "Value",
+            "emptyValue": "zero"
           }
         },
         {
@@ -1390,15 +1884,219 @@
               }
             ]
           }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "total": true
+            }
+          }
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "decimals": 0
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "gradientMode": "none"
+          }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "redis"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "postgres"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "provider"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "postgres+provider"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "description": "Absolute requests per route, split by data source (stacked). The longest bars are the busiest routes; colour shows how they were answered.",
+      "options": {
+        "orientation": "horizontal",
+        "stacking": "normal",
+        "showValue": "never",
+        "barWidth": 0.75,
+        "groupWidth": 0.7,
+        "barRadius": 0.05,
+        "fullHighlight": false,
+        "xTickLabelRotation": 0,
+        "xTickLabelSpacing": 0,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "B2 Cache status rate",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "sum by (cache_status) (rate(mdh_data_requests_total{channel=~\"$channel\", route=~\"$route\", provider=~\"$provider\"}[$__rate_interval]))",
+          "editorMode": "code",
+          "instant": false,
+          "range": true,
+          "legendFormat": "{{cache_status}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "drawStyle": "bars",
+            "gradientMode": "none",
+            "barAlignment": 0,
+            "showPoints": "never"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "hit"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "miss"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "bypass"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Requests per second by cache status (stacked bars). hit = Redis, miss = loaded from store/provider, bypass = route without response cache.",
+      "interval": "5m"
     },
     {
       "id": 15,
@@ -1407,7 +2105,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 35,
+        "y": 37,
         "w": 24,
         "h": 1
       },
@@ -1423,7 +2121,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 36,
+        "y": 38,
         "w": 8,
         "h": 8
       },
@@ -1651,7 +2349,18 @@
         ]
       },
       "interval": "5m",
-      "description": "Quantile of `increase` per interval (min 5 m); points only, no interpolation across empty intervals."
+      "description": "Quantile of `increase` per interval (min 5 m); points only, no interpolation across empty intervals.",
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
     },
     {
       "id": 17,
@@ -1663,7 +2372,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 36,
+        "y": 38,
         "w": 8,
         "h": 8
       },
@@ -1891,7 +2600,18 @@
         ]
       },
       "interval": "5m",
-      "description": "Quantile of `increase` per interval (min 5 m); points only, no interpolation across empty intervals."
+      "description": "Quantile of `increase` per interval (min 5 m); points only, no interpolation across empty intervals.",
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
     },
     {
       "id": 18,
@@ -1903,7 +2623,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 36,
+        "y": 38,
         "w": 8,
         "h": 8
       },
@@ -2131,7 +2851,18 @@
         ]
       },
       "interval": "5m",
-      "description": "Quantile of `increase` per interval (min 5 m); points only, no interpolation across empty intervals."
+      "description": "Quantile of `increase` per interval (min 5 m); points only, no interpolation across empty intervals.",
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
     },
     {
       "id": 19,
@@ -2143,7 +2874,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 44,
+        "y": 46,
         "w": 10,
         "h": 8
       },
@@ -2383,7 +3114,7 @@
       },
       "gridPos": {
         "x": 10,
-        "y": 44,
+        "y": 46,
         "w": 14,
         "h": 8
       },
@@ -2568,13 +3299,133 @@
       }
     },
     {
+      "id": 56,
+      "type": "bargauge",
+      "title": "C6 Latency distribution (requests per bucket)",
+      "description": "Histogram of total request time over the whole range: each bar counts requests that finished within that bucket (upper bound shown). Two humps = two populations (e.g. Redis hits vs. provider calls).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 54,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "sum by (le) (increase(mdh_data_request_duration_seconds_bucket{channel=~\"$channel\", route=~\"$route\", provider=~\"$provider\", source=~\"$source\"}[$__range]))",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{le}}",
+          "format": "heatmap"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(0\\.0005|0\\.001|0\\.0025|0\\.005|0\\.01|0\\.025)$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(0\\.05|0\\.075|0\\.1|0\\.15|0\\.25)$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(0\\.35|0\\.5|0\\.75|1(\\.0)?)$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(1\\.5|2(\\.0)?|3(\\.0)?|5(\\.0)?|7\\.5|10(\\.0)?|15(\\.0)?|30(\\.0)?|\\+Inf)$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "vertical",
+        "displayMode": "gradient",
+        "valueMode": "text",
+        "showUnfilled": false,
+        "namePlacement": "auto",
+        "sizing": "auto",
+        "minVizHeight": 10,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
       "id": 21,
       "type": "row",
       "title": "Row D — Redis and PostgreSQL operations",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 52,
+        "y": 61,
         "w": 24,
         "h": 1
       },
@@ -2590,7 +3441,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 53,
+        "y": 62,
         "w": 9,
         "h": 8
       },
@@ -2639,10 +3490,33 @@
             "scaleDistribution": {
               "type": "log",
               "log": 10
-            }
+            },
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "lineWidth": 2,
+            "showPoints": "never",
+            "spanNulls": false
           }
         },
         "overrides": []
+      },
+      "description": "Redis read/write latency (p50/p95/p99) per operation, successful operations only.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     },
     {
@@ -2655,7 +3529,7 @@
       },
       "gridPos": {
         "x": 9,
-        "y": 53,
+        "y": 62,
         "w": 9,
         "h": 8
       },
@@ -2716,12 +3590,34 @@
             "scaleDistribution": {
               "type": "log",
               "log": 10
-            }
+            },
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "lineWidth": 2,
+            "showPoints": "never",
+            "spanNulls": false
           }
         },
         "overrides": []
       },
-      "description": "Query time per transaction (p50/p95/p99) and pool wait p95. Pool wait shows 'No data' until release B."
+      "description": "Query time per transaction (p50/p95/p99) and pool wait p95. Pool wait shows 'No data' until release B.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
     },
     {
       "id": 24,
@@ -2733,7 +3629,7 @@
       },
       "gridPos": {
         "x": 18,
-        "y": 53,
+        "y": 62,
         "w": 6,
         "h": 4
       },
@@ -2788,14 +3684,16 @@
         "overrides": []
       },
       "options": {
-        "colorMode": "value",
+        "colorMode": "background",
         "graphMode": "none",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
           ]
-        }
-      }
+        },
+        "textMode": "value"
+      },
+      "description": "Share of Redis cache operations ending with status=error in the range. Green < 0.1 %, orange >= 0.1 %, red >= 1 %."
     },
     {
       "id": 25,
@@ -2807,7 +3705,7 @@
       },
       "gridPos": {
         "x": 18,
-        "y": 57,
+        "y": 66,
         "w": 6,
         "h": 4
       },
@@ -2862,14 +3760,16 @@
         "overrides": []
       },
       "options": {
-        "colorMode": "value",
+        "colorMode": "background",
         "graphMode": "none",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
           ]
-        }
-      }
+        },
+        "textMode": "value"
+      },
+      "description": "Share of PostgreSQL history-store transactions ending with status=error in the range. Green < 0.1 %, orange >= 0.1 %, red >= 1 %."
     },
     {
       "id": 26,
@@ -2881,8 +3781,8 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 61,
-        "w": 24,
+        "y": 70,
+        "w": 12,
         "h": 8
       },
       "targets": [
@@ -2929,12 +3829,344 @@
           "calcs": [
             "lastNotNull"
           ]
+        },
+        "valueMode": "color",
+        "showUnfilled": true
+      },
+      "description": "p95 of PostgreSQL transactions per route and operation in the time range. Green < 50 ms, red ≥ 250 ms."
+    },
+    {
+      "id": 57,
+      "type": "piechart",
+      "title": "D8 History store reads by result",
+      "description": "How the PostgreSQL history store served history requests: store (complete), tail_sync/backfill/full_load/reload (topped up from provider), stale, fallback_provider, bypass, warmup.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 70,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "sum by (result) (increase(mdh_history_store_reads_total[$__range])) > 0",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{result}}",
+          "catalogue_id": "history_store_reads_by_result"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "store"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "warmup"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "dark-green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "revalidate"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "tail_sync"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "light-blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "backfill"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "full_load"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "reload"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "dark-orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "stale"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "fallback_provider"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "bypass"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "pieType": "donut",
+        "displayLabels": [
+          "percent"
+        ],
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "values": [
+            "value",
+            "percent"
+          ]
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 58,
+      "type": "stat",
+      "title": "D9 Warm-up run duration (avg)",
+      "description": "Average duration of the after-close history-store warm-up runs in the range, with the number of runs.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 70,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "sum(increase(mdh_history_store_warmup_duration_seconds_sum[$__range])) / sum(increase(mdh_history_store_warmup_duration_seconds_count[$__range]))",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "legendFormat": "avg duration"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "B",
+          "expr": "sum(increase(mdh_history_store_warmup_duration_seconds_count[$__range]))",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "legendFormat": "runs"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 0,
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "–",
+                  "index": 0
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 600,
+                "color": "orange"
+              },
+              {
+                "value": 1200,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "runs"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         }
       }
     },
     {
       "id": 43,
-      "type": "bargauge",
+      "type": "piechart",
       "title": "D6 History store warm-up runs",
       "datasource": {
         "type": "prometheus",
@@ -2943,9 +4175,9 @@
       "description": "After-close warm-up runs by outcome (ok, partial, failed) in the time range; one run per weekday at HISTORY_STORE_WARMUP_AT_ET (17:15 New York time).",
       "gridPos": {
         "x": 0,
-        "y": 69,
+        "y": 78,
         "w": 8,
-        "h": 6
+        "h": 7
       },
       "targets": [
         {
@@ -2974,9 +4206,27 @@
                 "color": "green"
               }
             ]
+          },
+          "color": {
+            "mode": "palette-classic"
           }
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ok"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
@@ -3010,18 +4260,35 @@
         ]
       },
       "options": {
-        "orientation": "horizontal",
-        "displayMode": "basic",
+        "pieType": "donut",
+        "displayLabels": [
+          "percent"
+        ],
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "values": [
+            "value",
+            "percent"
+          ]
+        },
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
-          ]
+          ],
+          "fields": "",
+          "values": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
         }
       }
     },
     {
       "id": 44,
-      "type": "bargauge",
+      "type": "barchart",
       "title": "D7 History store warm-up series",
       "datasource": {
         "type": "prometheus",
@@ -3030,9 +4297,9 @@
       "description": "Series handled by the after-close warm-up: synced (coverage reaches the newest closed period), incomplete (provider answered but the newest closed bar or IV point is missing, the next request would still block), skipped (already complete), failed (the next request blocks as without warm-up).",
       "gridPos": {
         "x": 8,
-        "y": 69,
+        "y": 78,
         "w": 16,
-        "h": 6
+        "h": 7
       },
       "targets": [
         {
@@ -3045,35 +4312,116 @@
           "editorMode": "code",
           "instant": true,
           "range": false,
-          "legendFormat": "{{dataset}} {{result}}",
-          "catalogue_id": "history_store_warmup_series"
+          "catalogue_id": "history_store_warmup_series",
+          "format": "table"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
           "decimals": 0,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "synced"
+            },
+            "properties": [
               {
-                "value": null,
-                "color": "green"
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "skipped"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "incomplete"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "failed"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
               }
             ]
           }
-        },
-        "overrides": []
+        ]
       },
       "options": {
         "orientation": "horizontal",
-        "displayMode": "basic",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
+        "stacking": "normal",
+        "showValue": "auto",
+        "barWidth": 0.75,
+        "groupWidth": 0.7,
+        "barRadius": 0.05,
+        "fullHighlight": false,
+        "xTickLabelRotation": 0,
+        "xTickLabelSpacing": 0,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
         }
-      }
+      },
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "columnField": "result",
+            "rowField": "dataset",
+            "valueField": "Value",
+            "emptyValue": "zero"
+          }
+        }
+      ]
     },
     {
       "id": 27,
@@ -3082,7 +4430,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 75,
+        "y": 85,
         "w": 24,
         "h": 1
       },
@@ -3098,7 +4446,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 76,
+        "y": 86,
         "w": 12,
         "h": 8
       },
@@ -3126,7 +4474,12 @@
             },
             "thresholdsStyle": {
               "mode": "dashed"
-            }
+            },
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "lineWidth": 2,
+            "showPoints": "never",
+            "spanNulls": false
           },
           "thresholds": {
             "mode": "absolute",
@@ -3147,6 +4500,24 @@
           }
         },
         "overrides": []
+      },
+      "description": "p95 of successful provider calls per provider (incl. pacing, budget waits and retries).",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     },
     {
@@ -3159,7 +4530,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 76,
+        "y": 86,
         "w": 12,
         "h": 8
       },
@@ -3196,7 +4567,12 @@
           "custom": {
             "thresholdsStyle": {
               "mode": "dashed"
-            }
+            },
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "lineWidth": 2,
+            "showPoints": "never",
+            "spanNulls": false
           },
           "thresholds": {
             "mode": "absolute",
@@ -3217,6 +4593,24 @@
           }
         },
         "overrides": []
+      },
+      "description": "Error ratio per provider over time (error, timeout and rate_limited count as errors).",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     },
     {
@@ -3229,7 +4623,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 84,
+        "y": 94,
         "w": 14,
         "h": 8
       },
@@ -3487,7 +4881,7 @@
       },
       "gridPos": {
         "x": 14,
-        "y": 84,
+        "y": 94,
         "w": 10,
         "h": 8
       },
@@ -3535,8 +4929,11 @@
           "calcs": [
             "lastNotNull"
           ]
-        }
-      }
+        },
+        "valueMode": "color",
+        "showUnfilled": true
+      },
+      "description": "p95 of successful provider calls per provider and operation — finds the single slow capability."
     },
     {
       "id": 32,
@@ -3548,7 +4945,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 92,
+        "y": 102,
         "w": 12,
         "h": 8
       },
@@ -3573,7 +4970,13 @@
             "stacking": {
               "mode": "normal",
               "group": "A"
-            }
+            },
+            "drawStyle": "bars",
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "gradientMode": "none",
+            "barAlignment": 0,
+            "showPoints": "never"
           }
         },
         "overrides": [
@@ -3653,6 +5056,19 @@
             ]
           }
         ]
+      },
+      "description": "Provider calls per second by provider and status (stacked bars). Fixed colours: success green, not_found blue, timeout orange, rate_limited yellow, error red.",
+      "interval": "5m",
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     },
     {
@@ -3665,7 +5081,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 92,
+        "y": 102,
         "w": 12,
         "h": 8
       },
@@ -3703,7 +5119,11 @@
             "fillOpacity": 60,
             "stacking": {
               "mode": "none"
-            }
+            },
+            "gradientMode": "opacity",
+            "lineWidth": 2,
+            "showPoints": "never",
+            "spanNulls": false
           }
         },
         "overrides": [
@@ -3728,7 +5148,373 @@
           }
         ]
       },
-      "description": "Upstream attempts (all metered providers) and HTTP 429 per provider. All series are pre-initialised, so zero is shown as 0."
+      "description": "Upstream attempts (all metered providers) and HTTP 429 per provider. All series are pre-initialised, so zero is shown as 0.",
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 59,
+      "type": "piechart",
+      "title": "E7 Provider call share",
+      "description": "Which provider handled how many calls in the range (all statuses).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 110,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "sum by (provider) (increase(mdh_provider_request_duration_seconds_count{provider=~\"$provider\"}[$__range])) > 0",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{provider}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "pieType": "donut",
+        "displayLabels": [
+          "percent"
+        ],
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "values": [
+            "value",
+            "percent"
+          ]
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 60,
+      "type": "piechart",
+      "title": "E8 Provider calls by status",
+      "description": "Outcome of all provider calls in the range. Anything not green is a problem, except not_found (blue) for unknown symbols.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 110,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "sum by (status) (increase(mdh_provider_request_duration_seconds_count{provider=~\"$provider\"}[$__range])) > 0",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{status}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "success"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "not_found"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "timeout"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "rate_limited"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "error"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "pieType": "donut",
+        "displayLabels": [
+          "percent"
+        ],
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "values": [
+            "value",
+            "percent"
+          ]
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 61,
+      "type": "barchart",
+      "title": "E9 Upstream attempts vs. HTTP 429",
+      "description": "Per metered provider in the range: upstream HTTP attempts (incl. retries) next to HTTP 429 rejections. A visible red bar means the provider budget was hit.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 110,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "A",
+          "expr": "sum by (provider) (increase(mdh_provider_upstream_requests_total{provider=~\"$provider\"}[$__range])) > 0",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "legendFormat": "attempts",
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "refId": "B",
+          "expr": "sum by (provider) (increase(mdh_provider_rate_limits_total{provider=~\"$provider\"}[$__range])) and on (provider) (sum by (provider) (increase(mdh_provider_upstream_requests_total{provider=~\"$provider\"}[$__range])) > 0)",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "legendFormat": "HTTP 429",
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value #A": "attempts",
+              "Value #B": "HTTP 429"
+            },
+            "indexByName": {
+              "provider": 0,
+              "Value #A": 1,
+              "Value #B": 2
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "attempts",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "attempts"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "HTTP 429"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "horizontal",
+        "stacking": "none",
+        "showValue": "always",
+        "barWidth": 0.75,
+        "groupWidth": 0.7,
+        "barRadius": 0.05,
+        "fullHighlight": false,
+        "xTickLabelRotation": 0,
+        "xTickLabelSpacing": 0,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "xField": "provider"
+      }
     },
     {
       "id": 34,
@@ -3737,7 +5523,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 100,
+        "y": 118,
         "w": 24,
         "h": 1
       },
@@ -3753,7 +5539,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 101,
+        "y": 119,
         "w": 12,
         "h": 9
       },
@@ -3822,7 +5608,8 @@
           }
         },
         "overrides": []
-      }
+      },
+      "description": "Top 15 symbols with the highest average total time on a cache miss (Loki). Candidates for warm-up or longer TTL."
     },
     {
       "id": 36,
@@ -3834,7 +5621,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 101,
+        "y": 119,
         "w": 12,
         "h": 9
       },
@@ -3903,7 +5690,8 @@
           }
         },
         "overrides": []
-      }
+      },
+      "description": "Top 15 symbols by p95 provider time (Loki). Shows symbols that are slow at the provider itself."
     },
     {
       "id": 37,
@@ -3915,7 +5703,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 110,
+        "y": 128,
         "w": 12,
         "h": 8
       },
@@ -3999,7 +5787,8 @@
           }
         ]
       },
-      "interval": "5m"
+      "interval": "5m",
+      "description": "p95 total time per data source computed from the request logs — cross-check for row C."
     },
     {
       "id": 38,
@@ -4011,7 +5800,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 110,
+        "y": 128,
         "w": 12,
         "h": 8
       },
@@ -4041,8 +5830,11 @@
           "calcs": [
             "lastNotNull"
           ]
-        }
-      }
+        },
+        "valueMode": "color",
+        "showUnfilled": true
+      },
+      "description": "Top 15 symbols by number of cache misses (Loki)."
     },
     {
       "id": 39,
@@ -4054,7 +5846,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 118,
+        "y": 136,
         "w": 24,
         "h": 10
       },
@@ -4173,7 +5965,8 @@
             ]
           }
         ]
-      }
+      },
+      "description": "Every request slower than the threshold variable slow_ms, with per-layer timings. Use request_id to find the full log line."
     },
     {
       "id": 40,
@@ -4185,7 +5978,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 128,
+        "y": 146,
         "w": 24,
         "h": 10
       },
@@ -4207,7 +6000,8 @@
         "prettifyLogMessage": true,
         "sortOrder": "Descending",
         "dedupStrategy": "none"
-      }
+      },
+      "description": "Raw request_completed / mcp_tool_completed log lines for the current filters."
     },
     {
       "id": 45,
@@ -4231,5 +6025,6 @@
         }
       ]
     }
-  ]
+  ],
+  "description": "Where Market Data Hub answers come from (Redis, PostgreSQL, provider), how long each layer takes and where errors happen."
 }
