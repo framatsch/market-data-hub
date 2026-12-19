@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-19
+
+### Added
+
+- `GET /options/{symbol}/expirations` lists every `(expiry, option_root)` in an inclusive window without contracts. `GET /options/{symbol}/chains` returns bounded option chains for every listed expiry/root in that window. Windows take `from`/`to` or `dte_min`/`dte_max` as calendar days in `America/New_York`, must start no earlier than today, need an upper bound and span at most 400 days. `/chains` requires both `min_strike` and `max_strike`. Both routes support `format=csv`. Range CSV keeps a metadata-only row for empty or unavailable entries. The two routes have distinct OpenAPI response models (`OptionChainRange`, `list[ExpirationEntry]`). `/chain` is unchanged.
+- Results fail closed. One failed expiry fails the request unless `allow_partial=true` opts in to marked `unavailable` entries. If every entry fails, or the error concerns entitlement or the listing, the request always fails. More than 40 expiry/root entries or 2,000 selected contracts return 422 with count and limit, never a truncated result. Missing open interest stays `null`.
+- `expiration_type` reports the listed series only when a provider hint verifies it; otherwise it is `unknown`. Schwab `S` with the standard root (`SPX` for `I:SPX`) is `monthly`. Schwab `W` covers dailies, weeklies and quarter/month ends, so it stays `unknown`, as does `SPXW` on a standard date. IBKR Web, IBKR TWS and Polygon report `unknown`.
+- Provider range paths:
+  - Schwab: `expirationchain` listing, then sequential native 14-day date windows. A failed window is bisected once.
+  - IBKR Web: complete month listings from every listed strike; one sampled strike was proven incomplete. Listings are cached for 1 h.
+  - IBKR TWS: `reqSecDefOptParams` with one connection per request.
+  - Polygon: paginated reference contracts and snapshots.
+  - Futures underlyings return 501 in range and listing mode.
+- MCP tools `get_option_chains` and `get_option_expirations` have the same validation and data as HTTP.
+- Settings: `OPTION_RANGE_MAX_EXPIRATIONS` (40), `OPTION_RANGE_MAX_DAYS` (400), `OPTION_RANGE_MAX_CONTRACTS` (2000), `OPTION_RANGE_CONCURRENCY` (4), `SCHWAB_OPTION_RANGE_CHUNK_DAYS` (14) and `CACHE_TTL_OPTION_EXPIRATIONS_SECONDS` (3600).
+- Separate `options:chains`/`options:expirations` cache keys, capped at the next ET midnight. Partial results are never cached.
+- Metrics `mdh_option_range_expirations` and `mdh_option_range_expiry_failures_total`, with a dashboard panel.
+
+### Fixed
+
+- Polygon single-expiry chains follow `next_url` pages instead of returning only the first page.
+
+### Deployment
+
+- Live acceptance, SPY 30–60 DTE puts 550–600:
+  - IBKR Web (2026-12-18): a cold two-month sweep took about 660 gateway requests and 157 s; warm chains about 2 s.
+  - IBKR TWS (paper, 2026-12-18): same dates, roots and contracts as IBKR Web.
+  - Schwab (2026-12-19): the same SPY dates and 2×11 contracts in about 1 s, and `I:SPX` with 10 SPXW entries in two sequential 14-day windows, without bisection.
+- Polygon live validation is pending: the configured key returns 403 for options.
+- An IBKR Web listing whose months are not yet cached can take minutes. Prefer DTE windows that stay within few months.
+
+## [1.13.0] - 2026-12-18
+
+### Added
+
+- Option quotes from Schwab, Polygon, IBKR TWS and IBKR Web now include an optional `option_root` contract identity. Schwab single-expiry index chains preserve both SPX and SPXW contracts at the same `(type, strike)`; consumers must not treat that pair as unique. Non-futures option-chain CSV now has one row per contract with an `option_root` column, rather than a single row containing a nested options list.
+
+### Deployment
+
+- Clear the `options_chain` cache scope once after deployment: pre-change responses may contain only one root and omit `option_root`, and market-closed cache extension can keep them until the next open.
+- VisioTrade currently collapses options by strike and side in GEX repricing; its root-aware migration is a separate follow-up. Do not claim SPX/SPXW GEX correctness in VisioTrade until that calculation is updated. No direct MDH option-chain/CSV consumer was found in TradeSensei's current default branch.
+
 ## [1.12.1] - 2026-12-06
 
 ### Fixed
