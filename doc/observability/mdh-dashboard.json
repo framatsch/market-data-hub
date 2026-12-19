@@ -6009,7 +6009,7 @@
       "title": "F7 Option range entries and expiry failures",
       "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
       "description": "Listed expiry/root entries per range request and failed expiry/root fetches by provider and error code. No symbol or date labels.",
-      "gridPos": {"x": 0, "y": 138, "w": 24, "h": 8},
+      "gridPos": {"x": 0, "y": 156, "w": 24, "h": 8},
       "targets": [
         {
           "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
