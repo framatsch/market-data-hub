@@ -10,9 +10,9 @@
 
 ## 2. Token service client
 
-- [ ] 2.1 Create `app/providers/schwab_token_client.py` with `fetch_access_token()`, `force_refresh(rejected_expires_at)` and `status()` (httpx, timeout, Problem Details parsing to typed errors: `ReauthRequired`, `TokenServiceUnavailable`, `InvalidServiceKey`, `AppNotAllowed`, `RefreshRateLimited`)
-- [ ] 2.2 Redact the `Authorization` header from exception details and logs
-- [ ] 2.3 Unit tests with `respx` for every response class of the contract table in `design.md`
+- [x] 2.1 Create `app/providers/schwab_token_client.py` with `fetch_access_token()`, `force_refresh(rejected_expires_at)` and `status()` (httpx, timeout, Problem Details parsing to typed errors: `ReauthRequired`, `TokenServiceUnavailable`, `InvalidServiceKey`, `AppNotAllowed`, `RefreshRateLimited`)
+- [x] 2.2 Redact the `Authorization` header from exception details and logs
+- [x] 2.3 Unit tests with `respx` for every response class of the contract table in `design.md`
 
 ## 3. Provider integration
 
