@@ -1,6 +1,6 @@
 ## 0. Spike (gate, before all other tasks)
 
-- [ ] 0.1 Spike: verify that a schwab-py 1.5.1 client built with `client_from_access_functions` and a token dict without `refresh_token` performs API calls and fails fast (does not hang) if authlib attempts a refresh, and record the result in `design.md` D2. If the spike fails, stop and switch D2 to the thin httpx wrapper before starting section 1
+- [x] 0.1 Spike: verify that a schwab-py 1.5.1 client built with `client_from_access_functions` and a token dict without `refresh_token` performs API calls and fails fast (does not hang) if authlib attempts a refresh, and record the result in `design.md` D2. If the spike fails, stop and switch D2 to the thin httpx wrapper before starting section 1
 
 ## 1. Configuration
 

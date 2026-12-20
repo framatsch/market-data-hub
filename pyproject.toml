@@ -35,7 +35,8 @@ test = [
     "pytest-mock>=3.12.0",
     "pytest-xdist>=3.5.0",
     "python-dotenv>=1.2.1",
-    "scipy>=1.11.3"
+    "respx>=0.23.1",
+    "scipy>=1.11.3",
 ]
 dev = [
     "ruff>=0.3.0",

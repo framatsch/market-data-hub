@@ -68,12 +68,20 @@ The setting is `connection_config.token_source` (`local` | `remote`), with env d
 
 schwab-py 1.5.1 offers `auth.client_from_access_functions(api_key, app_secret, token_read_func, token_write_func, asyncio=...)`. In remote mode:
 
-- `token_read_func` returns `{"creation_timestamp": <now>, "token": {"access_token": ..., "token_type": "Bearer", "expires_at": <epoch>, "expires_in": <s>}}`, with no `refresh_token`.
+- `token_read_func` returns `{"creation_timestamp": <now>, "token": {"access_token": ..., "token_type": "Bearer", "expires_at": <int epoch + 300>, "expires_in": <s>}}`, where the `+ 300` compensates the schwab-py session leeway (see the spike result), with no `refresh_token`.
 - `token_write_func` is a no-op that logs a warning when called, because a call means schwab-py tried to refresh.
 - `api_key` = `app_key` from the token service; `app_secret` = a fixed non-secret placeholder, since it is used only for refresh, which never happens.
 - The provider rebuilds the client when `expires_at − SCHWAB_TOKEN_REFRESH_MARGIN_SECONDS` (default 120) has passed, before the next request. That keeps schwab-py from ever reaching its own expiry path.
 
-**Risk:** authlib may still try a refresh when its clock thinks the token has expired. Task 0.1 verifies that, without a `refresh_token`, a refresh attempt fails fast instead of hanging. Such a failure is treated like a Schwab 401 (D4). This spike is a gate: no other task starts before it passes. If it fails, the remote client is built as a thin httpx wrapper instead, and this decision is rewritten before implementation continues.
+**Spike result (task 0.1, 2026-12-20, schwab-py 1.5.1, authlib 1.7.2, httpx 0.26.0, respx mocks, no real Schwab call): passed.**
+
+- A token dict without `refresh_token` makes schwab-py perform the API call normally (`Authorization: Bearer <access_token>`, status 200). authlib never calls the token endpoint (0 token requests), `token_write_func` is never called, and a refresh attempt is therefore not even possible.
+- If authlib considers the token expired, it does not hang: it raises `authlib.integrations.base_client.errors.InvalidTokenError` immediately (under 1 ms, no network request). Control: the same expired token *with* a `refresh_token` does attempt a refresh against the token endpoint, which is what we avoid.
+- **Constraint found:** schwab-py builds the session with `leeway=300`, so authlib treats a token as expired 300 s before its `expires_at`. A token with 200 s left raises `InvalidTokenError` before any request, although the Schwab token is still valid. The token service's minimum remaining lifetime is 300 s, so a service token with exactly 300 s left would fail at once. Therefore `token_read_func` MUST report `expires_at` shifted by +300 s (the schwab-py leeway) so that authlib's expiry coincides with the real expiry. Verified: real 100 s left with the shifted value ⇒ 200; real expiry passed ⇒ `InvalidTokenError`.
+- authlib only checks expiry when `expires_at` is an `int` (a float disables the check, then Schwab answers 401). `token_read_func` MUST return an integer `expires_at`.
+- The provider's own renewal (before `expires_at − margin`, margin 120 s) stays the primary mechanism. `InvalidTokenError` raised by schwab-py is treated like a Schwab 401 (D4: forced refresh, one retry).
+
+**Risk (resolved by the spike):** authlib may still try a refresh when its clock thinks the token has expired. Task 0.1 verified that, without a `refresh_token`, authlib never refreshes and fails fast instead of hanging (see the spike result above). Such a failure is treated like a Schwab 401 (D4).
 
 **Alternative:** drop schwab-py and call the REST API with httpx directly. That is too large a change for this step.
 
