@@ -13,8 +13,9 @@ Problem Details (``application/problem+json``) with a ``code`` and are mapped to
 the typed exceptions below.
 
 The module is deliberately self-contained: it depends only on ``httpx`` and the
-standard library, so it can be copied into another code base unchanged. Pass the
-Schwab app identifier as ``app_id`` to the constructor.
+standard library, so it can be copied into another code base unchanged. Pass
+either the client URL copied from the token service
+(``<base>/v1/schwab/apps/<app_id>``) or the base URL plus ``app_id``.
 
 Secrets: the service API key is only ever put into the ``Authorization`` request
 header. It never appears in exceptions, ``repr`` output or log records, and the
@@ -26,11 +27,12 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -53,6 +55,33 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT_SECONDS = 5.0
 DEFAULT_APP_ID = "default"
+API_PREFIX = "/v1/schwab"
+_APP_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+
+
+def split_client_url(url: str) -> tuple[str, str | None]:
+    """Split a token-service URL into ``(base_url, app_id)``.
+
+    ``<base>/v1/schwab/apps/<app_id>`` (optional trailing slash) yields the
+    base and the app id. A URL without ``/v1/schwab`` is a plain base URL and
+    yields ``(base, None)``. Any other URL containing ``/v1/schwab`` (for
+    example one ending in ``/access-token`` or ``/status``) raises
+    ``ValueError``. Only the path is checked here; scheme and host rules are
+    the caller's.
+    """
+    cleaned = url.strip().rstrip("/")
+    path = urlsplit(cleaned).path
+    marker = path.find(API_PREFIX)
+    if marker < 0:
+        return cleaned, None
+    tail = path[marker + len(API_PREFIX) :].split("/")
+    # The client URL gives tail == ["", "apps", "<app_id>"].
+    if len(tail) != 3 or tail[0] or tail[1] != "apps" or not _APP_ID_RE.match(tail[2]):
+        raise ValueError(
+            "token service URL must be the client URL "
+            "<base>/v1/schwab/apps/<app_id> or a plain base URL"
+        )
+    return cleaned[: len(cleaned) - len(path) + marker], tail[2]
 _MAX_DETAIL_CHARS = 200
 _REDACTED = "[REDACTED]"
 _SENSITIVE_HEADERS = frozenset({"authorization", "proxy-authorization", "cookie"})
@@ -175,7 +204,9 @@ def redact_headers(headers: Mapping[str, str]) -> dict[str, str]:
 class SchwabTokenServiceClient:
     """Client of the Schwab token service for one Schwab app.
 
-    :param base_url: service base URL, e.g. ``https://tokens.example.com``.
+    :param base_url: service base URL, e.g. ``https://tokens.example.com``, or the
+        client URL ``https://tokens.example.com/v1/schwab/apps/<app_id>``, whose
+        app id then wins over ``app_id``.
     :param api_key: the service API key (sent as a Bearer token).
     :param app_id: Schwab app identifier at the service (path segment ``{app_id}``).
     :param timeout: per-request timeout in seconds.
@@ -199,9 +230,12 @@ class SchwabTokenServiceClient:
             raise ValueError("api_key must not be empty")
         if not app_id.strip():
             raise ValueError("app_id must not be empty")
-        self._base_url = base_url.strip().rstrip("/")
+        # The client URL copied from the token service carries the app id; it
+        # wins over ``app_id`` and is never appended twice.
+        base, url_app_id = split_client_url(base_url)
+        self._base_url = base
         self._api_key = api_key
-        self._app_id = app_id.strip()
+        self._app_id = url_app_id or app_id.strip()
         self._timeout = timeout
         # No redirects: a redirect must never carry the Authorization header elsewhere.
         self._http = httpx.AsyncClient(

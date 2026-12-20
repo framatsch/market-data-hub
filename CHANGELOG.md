@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Schwab remote token source: the **Token service URL** (`token_service_url`, `SCHWAB_TOKEN_SERVICE_URL`) may now be the complete client URL copied from the token service, `https://…/v1/schwab/apps/<app_id>`. Its app id wins over `SCHWAB_TOKEN_SERVICE_APP_ID`; a plain base URL keeps working and uses `SCHWAB_TOKEN_SERVICE_APP_ID`. A URL that contains `/v1/schwab` in any other form (for example ending in `/access-token`) is rejected. `GET /api/admin/schwab/auth/status` reports the effective `app_id` in remote mode, and the admin UI shows it.
+
 ## [1.17.0] - 2026-12-20
 
 ### Added

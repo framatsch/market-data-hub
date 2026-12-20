@@ -74,6 +74,41 @@ async def test_app_id_is_a_constructor_parameter_and_path_segment():
     assert route.called
 
 
+@pytest.mark.parametrize("suffix", ["", "/"])
+@respx.mock
+async def test_client_url_carries_the_app_id_and_is_not_doubled(suffix):
+    app_base = f"{BASE}/v1/schwab/apps/market-data"
+    token = respx.get(f"{app_base}/access-token").mock(
+        return_value=httpx.Response(200, json=TOKEN_BODY)
+    )
+    refresh = respx.post(f"{app_base}/access-token/refresh").mock(
+        return_value=httpx.Response(200, json=TOKEN_BODY)
+    )
+    status = respx.get(f"{app_base}/status").mock(
+        return_value=httpx.Response(200, json={"state": "connected"})
+    )
+    # The app id in the URL wins over the app_id argument.
+    async with SchwabTokenServiceClient(app_base + suffix, KEY, app_id="default") as c:
+        assert c.app_id == "market-data"
+        await c.fetch_access_token()
+        await c.force_refresh("2026-12-21T10:30:00Z")
+        await c.status()
+    assert token.called and refresh.called and status.called
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"{BASE}/v1/schwab/apps/default/access-token",
+        f"{BASE}/v1/schwab/apps",
+        f"{BASE}/v1/schwab",
+    ],
+)
+def test_client_rejects_endpoint_urls(url):
+    with pytest.raises(ValueError, match="client URL"):
+        SchwabTokenServiceClient(url, KEY)
+
+
 @respx.mock
 async def test_force_refresh_sends_rejected_expires_at(client):
     route = respx.post(REFRESH_URL).mock(

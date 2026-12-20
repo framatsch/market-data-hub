@@ -21,7 +21,7 @@ The `schwab` provider SHALL support two token sources, selected by `connection_c
 - **THEN** the admin API SHALL reject the update with HTTP 422
 
 ### Requirement: Token service connection settings
-In remote mode the provider SHALL read the token service base URL from `connection_config.token_service_url` (fallback `SCHWAB_TOKEN_SERVICE_URL`), the Schwab app identifier from `SCHWAB_TOKEN_SERVICE_APP_ID` (default `default`, used as `{app_id}` in all token-service paths) and the service API key from the credential `token_service_api_key` of provider `schwab` in the encrypted key store (fallback: environment variable `SCHWAB_TOKEN_SERVICE_API_KEY`, used only when no key is stored). The key SHALL be set through `PUT /api/admin/credentials/schwab`. It SHALL be handled like every other provider credential, including masking in `GET /api/admin/credentials` and the admin reveal endpoint. The API key SHALL NOT be exposed through MCP, or written to logs. Storing or changing the key SHALL reload the provider and drop any cached client and token. The URL SHALL use `https`, unless its host ends in `.svc` or `.svc.cluster.local`.
+In remote mode the provider SHALL read the token service URL from `connection_config.token_service_url` (fallback `SCHWAB_TOKEN_SERVICE_URL`). The URL SHALL be either the client URL `<base>/v1/schwab/apps/<app_id>` (optional trailing slash, `app_id` matching `^[a-z0-9][a-z0-9-]{0,62}$`) or a plain base URL `<base>`. The Schwab app identifier, used as `{app_id}` in all token-service paths below, SHALL be the `app_id` of the client URL, or `SCHWAB_TOKEN_SERVICE_APP_ID` (default `default`) for a plain base URL; `{token_service_url}` in the paths below means `<base>`. A URL that contains `/v1/schwab` but is not a client URL SHALL be rejected with a validation error. The provider SHALL read the service API key from the credential `token_service_api_key` of provider `schwab` in the encrypted key store (fallback: environment variable `SCHWAB_TOKEN_SERVICE_API_KEY`, used only when no key is stored). The key SHALL be set through `PUT /api/admin/credentials/schwab`. It SHALL be handled like every other provider credential, including masking in `GET /api/admin/credentials` and the admin reveal endpoint. The API key SHALL NOT be exposed through MCP, or written to logs. Storing or changing the key SHALL reload the provider and drop any cached client and token. The URL SHALL use `https`, unless its host ends in `.svc` or `.svc.cluster.local`.
 
 #### Scenario: API key entered in the admin UI
 - **WHEN** an admin stores `token_service_api_key` through `PUT /api/admin/credentials/schwab`
@@ -45,6 +45,18 @@ In remote mode the provider SHALL read the token service base URL from `connecti
 
 #### Scenario: Plain HTTP to an external host
 - **WHEN** `token_service_url` is `http://tokens.example.com`
+- **THEN** the configuration SHALL be rejected with a validation error
+
+#### Scenario: Client URL copied from the token service
+- **WHEN** `token_service_url` is `https://tokens.example.com/v1/schwab/apps/market-data` and `SCHWAB_TOKEN_SERVICE_APP_ID` is `default`
+- **THEN** the provider SHALL request `https://tokens.example.com/v1/schwab/apps/market-data/access-token`
+
+#### Scenario: Plain base URL
+- **WHEN** `token_service_url` is `https://tokens.example.com` and `SCHWAB_TOKEN_SERVICE_APP_ID` is `default`
+- **THEN** the provider SHALL request `https://tokens.example.com/v1/schwab/apps/default/access-token`
+
+#### Scenario: Endpoint URL instead of the client URL
+- **WHEN** `token_service_url` is `https://tokens.example.com/v1/schwab/apps/default/access-token`
 - **THEN** the configuration SHALL be rejected with a validation error
 
 #### Scenario: Cluster-internal HTTP allowed

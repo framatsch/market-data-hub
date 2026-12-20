@@ -439,6 +439,42 @@ async def test_remote_app_not_allowed_names_app(remote):
 
 
 @respx.mock
+async def test_remote_client_url_app_id_wins_over_setting(remote, monkeypatch):
+    monkeypatch.setattr(settings, "SCHWAB_TOKEN_SERVICE_APP_ID", "default")
+    remote.token_service_url = f"{SERVICE}/v1/schwab/apps/market-data"
+    token_route = respx.get(f"{SERVICE}/v1/schwab/apps/market-data/access-token").mock(
+        return_value=httpx.Response(200, json=_token("tok-1"))
+    )
+    respx.get(QUOTES_URL).mock(return_value=httpx.Response(200, json=QUOTE_BODY))
+    await remote.get_last_price("AAPL")
+    assert token_route.called
+    await remote.close()
+
+
+@respx.mock
+async def test_remote_app_not_allowed_names_app_from_client_url(remote):
+    remote.token_service_url = f"{SERVICE}/v1/schwab/apps/market-data/"
+    respx.get(f"{SERVICE}/v1/schwab/apps/market-data/access-token").mock(
+        return_value=_problem(403, "APP_NOT_ALLOWED")
+    )
+    with pytest.raises(ProviderConnectionError) as exc:
+        await remote.get_last_price("AAPL")
+    assert "'market-data'" in str(exc.value)
+    assert exc.value.details["app_id"] == "market-data"
+    await remote.close()
+
+
+@respx.mock
+async def test_remote_invalid_url_fails_without_calling_service(remote):
+    remote.token_service_url = f"{SERVICE}/v1/schwab/apps/default/access-token"
+    with pytest.raises(ProviderConnectionError) as exc:
+        await remote.get_last_price("AAPL")
+    assert exc.value.details["reason"] == "invalid_url"
+    assert len(respx.calls) == 0
+    await remote.close()
+
+
+@respx.mock
 async def test_remote_missing_api_key_does_not_call_service(remote, monkeypatch):
     monkeypatch.setattr(settings, "SCHWAB_TOKEN_SERVICE_API_KEY", None)
     with pytest.raises(ProviderConnectionError) as exc:

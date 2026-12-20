@@ -213,6 +213,11 @@ export function SchwabOAuthSection({ tokenSourceEdit: controlledEdit, onTokenSou
 
       {isRemote && statusQuery.data?.token_source === 'remote' && (
         <Box sx={{ mb: 2 }}>
+          {statusQuery.data.app_id && (
+            <Typography variant="body2" color="text.secondary">
+              Schwab app: {statusQuery.data.app_id}
+            </Typography>
+          )}
           {statusQuery.data.access_token_expires_at && (
             <Typography variant="body2" color="text.secondary">
               Access token expires at: {new Date(statusQuery.data.access_token_expires_at).toLocaleString()}
@@ -223,9 +228,9 @@ export function SchwabOAuthSection({ tokenSourceEdit: controlledEdit, onTokenSou
               Last refresh: {new Date(statusQuery.data.last_refresh_at).toLocaleString()}
             </Typography>
           )}
-          {remoteStatusMessage(status) && (
+          {remoteStatusMessage(status, statusQuery.data.app_id) && (
             <Alert severity={status === 'unreachable' ? 'warning' : 'error'} sx={{ mt: 1 }}>
-              {remoteStatusMessage(status)}
+              {remoteStatusMessage(status, statusQuery.data.app_id)}
             </Alert>
           )}
         </Box>
@@ -265,7 +270,7 @@ export function SchwabOAuthSection({ tokenSourceEdit: controlledEdit, onTokenSou
           fullWidth
           size="small"
           sx={{ mb: 1 }}
-          helperText="https URL, or an http URL for a cluster-internal host (.svc). The API key is entered in the credentials above."
+          helperText="Client URL from the token service (…/v1/schwab/apps/<app_id>); a plain base URL uses SCHWAB_TOKEN_SERVICE_APP_ID. https, or http for a cluster-internal host (.svc). The API key is entered in the credentials above."
         />
       )}
 
@@ -434,7 +439,10 @@ export function SchwabOAuthSection({ tokenSourceEdit: controlledEdit, onTokenSou
  * Schwab credentials and token-source settings. The credential fields depend on
  * the token source: app key and secret for local, the service API key for remote.
  */
-function remoteStatusMessage(status: SchwabAuthStatus['status'] | undefined): string | null {
+function remoteStatusMessage(
+  status: SchwabAuthStatus['status'] | undefined,
+  appId?: string,
+): string | null {
   switch (status) {
     case 'expired':
       return 'Re-authorization required: log in at the token service.';
@@ -443,7 +451,9 @@ function remoteStatusMessage(status: SchwabAuthStatus['status'] | undefined): st
     case 'invalid_key':
       return 'The token service rejected the API key. Check the token_service_api_key credential.';
     case 'app_not_allowed':
-      return 'The API key is not allowed to use this Schwab app at the token service.';
+      return appId
+        ? `The API key is not allowed to use the Schwab app '${appId}' at the token service.`
+        : 'The API key is not allowed to use this Schwab app at the token service.';
     default:
       return null;
   }

@@ -61,6 +61,8 @@ export interface SchwabAuthStatus {
   expires_at?: string | null;
   access_token_expires_at?: string | null;
   last_refresh_at?: string | null;
+  /** Remote mode: effective Schwab app id (from the client URL, else SCHWAB_TOKEN_SERVICE_APP_ID). */
+  app_id?: string;
   error?: string;
 }
 

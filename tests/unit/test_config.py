@@ -140,3 +140,85 @@ def test_token_service_url_rejected(url: str) -> None:
 def test_token_source_rejects_unknown_value() -> None:
     with pytest.raises(ValueError):
         Settings(**_base_overrides(), SCHWAB_TOKEN_SOURCE="both")
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://tokens.example.com", ("https://tokens.example.com", None)),
+        ("https://tokens.example.com/", ("https://tokens.example.com", None)),
+        (
+            "https://tokens.example.com/v1/schwab/apps/default",
+            ("https://tokens.example.com", "default"),
+        ),
+        (
+            " https://tokens.example.com/v1/schwab/apps/market-data-2/ ",
+            ("https://tokens.example.com", "market-data-2"),
+        ),
+        (
+            "https://example.com/tokens/v1/schwab/apps/mdh",
+            ("https://example.com/tokens", "mdh"),
+        ),
+        (
+            "http://token-service.ns.svc.cluster.local:8080/v1/schwab/apps/a1",
+            ("http://token-service.ns.svc.cluster.local:8080", "a1"),
+        ),
+    ],
+)
+def test_split_token_service_url(url: str, expected: tuple[str, str | None]) -> None:
+    assert config.split_token_service_url(url) == expected
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://tokens.example.com/v1/schwab",
+        "https://tokens.example.com/v1/schwab/",
+        "https://tokens.example.com/v1/schwab/apps",
+        "https://tokens.example.com/v1/schwab/apps/",
+        "https://tokens.example.com/v1/schwab/apps/default/access-token",
+        "https://tokens.example.com/v1/schwab/apps/default/access-token/refresh",
+        "https://tokens.example.com/v1/schwab/apps/default/status",
+        "https://tokens.example.com/v1/schwab/apps/Default",
+        "https://tokens.example.com/v1/schwab/apps/-default",
+        "https://tokens.example.com/v1/schwab/apps/my_app",
+        "https://tokens.example.com/v1/schwab/apps/" + "a" * 64,
+        "https://tokens.example.com/v1/schwabx",
+        "https://tokens.example.com/v1/schwab/other/default",
+        "http://tokens.example.com/v1/schwab/apps/default",
+        "https://tokens.example.com/v1/schwab/apps/default?x=1",
+    ],
+)
+def test_split_token_service_url_rejects(url: str) -> None:
+    with pytest.raises(ValueError):
+        config.split_token_service_url(url)
+
+
+def test_token_service_url_endpoint_rejected_with_hint() -> None:
+    with pytest.raises(ValueError, match=r"/v1/schwab/apps/<app_id>"):
+        Settings(
+            **_base_overrides(),
+            SCHWAB_TOKEN_SERVICE_URL="https://tokens.example.com/v1/schwab/apps/default/access-token",
+        )
+
+
+def test_token_service_client_url_accepted_by_settings() -> None:
+    url = "https://tokens.example.com/v1/schwab/apps/market-data/"
+    s = Settings(**_base_overrides(), SCHWAB_TOKEN_SERVICE_URL=url)
+    assert s.SCHWAB_TOKEN_SERVICE_URL == url.rstrip("/")
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://tokens.example.com", ("https://tokens.example.com", "fallback")),
+        (
+            "https://tokens.example.com/v1/schwab/apps/from-url",
+            ("https://tokens.example.com", "from-url"),
+        ),
+    ],
+)
+def test_resolve_token_service_target_url_app_id_wins(
+    url: str, expected: tuple[str, str]
+) -> None:
+    assert config.resolve_token_service_target(url, "fallback") == expected

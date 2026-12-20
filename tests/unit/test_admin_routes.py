@@ -1061,6 +1061,50 @@ def test_remote_status_distinguishes_key_problems(client, schwab_not_paused, ans
     assert body["token_source"] == "remote"
 
 
+@respx.mock
+def test_remote_status_uses_app_id_from_client_url(client, schwab_not_paused) -> None:
+    _switch_to_remote(client, url=f"{_SERVICE}/v1/schwab/apps/market-data/")
+    _service_key(client)
+    cc = client.get("/api/admin/schwab/config").json()["connection_config"]
+    assert cc["token_service_url"] == f"{_SERVICE}/v1/schwab/apps/market-data"
+    route = respx.get(f"{_SERVICE}/v1/schwab/apps/market-data/status").mock(
+        return_value=httpx.Response(200, json={"state": "connected"})
+    )
+    body = client.get("/api/admin/schwab/auth/status").json()
+    assert body["status"] == "active"
+    assert body["app_id"] == "market-data"
+    assert route.called
+
+
+@respx.mock
+def test_remote_status_app_not_allowed_reports_effective_app_id(client, schwab_not_paused) -> None:
+    _switch_to_remote(client, url=f"{_SERVICE}/v1/schwab/apps/market-data")
+    _service_key(client)
+    respx.get(f"{_SERVICE}/v1/schwab/apps/market-data/status").mock(
+        return_value=httpx.Response(403, json={"code": "APP_NOT_ALLOWED"})
+    )
+    body = client.get("/api/admin/schwab/auth/status").json()
+    assert body["status"] == "app_not_allowed"
+    assert body["app_id"] == "market-data"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"{_SERVICE}/v1/schwab/apps/default/access-token",
+        f"{_SERVICE}/v1/schwab/apps/default/status",
+        f"{_SERVICE}/v1/schwab/apps",
+    ],
+)
+def test_token_service_endpoint_url_rejected(client, url) -> None:
+    assert client.put("/api/admin/schwab/config", json={"token_service_url": url}).status_code == 422
+    response = client.put(
+        "/api/admin/providers/schwab/config",
+        json={"connection_config": {"token_service_url": url}},
+    )
+    assert response.status_code in (400, 422)
+
+
 def test_saving_service_key_in_local_mode_keeps_local_provider_state(client, monkeypatch) -> None:
     from app.api.routes_admin import registry
 

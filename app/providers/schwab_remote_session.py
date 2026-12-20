@@ -26,6 +26,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from app.config import resolve_token_service_target
 from app.observability.metrics import SCHWAB_TOKEN_FETCH
 from app.providers.schwab_token_client import (
     AccessToken,
@@ -165,8 +166,16 @@ class RemoteTokenSession:
         on_recovered: Callable[[], None],
         transport: Any = None,
     ) -> None:
+        # ``url`` may be the client URL ``<base>/v1/schwab/apps/<app_id>``; its
+        # app id then wins over ``app_id`` (SCHWAB_TOKEN_SERVICE_APP_ID).
         self._url = url
-        self._app_id = app_id
+        self._url_error: str | None = None
+        try:
+            self._base_url, self._app_id = (
+                resolve_token_service_target(url, app_id) if url else ("", app_id)
+            )
+        except ValueError as exc:
+            self._base_url, self._app_id, self._url_error = "", app_id, str(exc)
         self._timeout = timeout
         self._margin = margin_seconds
         self._probe_seconds = probe_seconds
@@ -185,6 +194,11 @@ class RemoteTokenSession:
         self._reauth_required = False
         self._retired: dict[asyncio.Task[None], Any] = {}
         self.last_refresh_at: datetime | None = None
+
+    @property
+    def app_id(self) -> str:
+        """Effective Schwab app id (from the URL, else SCHWAB_TOKEN_SERVICE_APP_ID)."""
+        return self._app_id
 
     # -- state ----------------------------------------------------------------
 
@@ -220,6 +234,11 @@ class RemoteTokenSession:
                 "Set token_service_url or SCHWAB_TOKEN_SERVICE_URL.",
                 details={"reason": "not_configured", "setting": "SCHWAB_TOKEN_SERVICE_URL"},
             )
+        if self._url_error is not None:
+            raise ProviderConnectionError(
+                f"Schwab token service URL is invalid: {self._url_error}.",
+                details={"reason": "invalid_url", "setting": "token_service_url"},
+            )
         api_key = await self._api_key_loader()
         if self._service is not None:  # another task created it while we awaited
             return self._service
@@ -230,7 +249,7 @@ class RemoteTokenSession:
                 details={"reason": "not_configured", "setting": "token_service_api_key"},
             )
         self._service = SchwabTokenServiceClient(
-            self._url,
+            self._base_url,
             api_key,
             app_id=self._app_id,
             timeout=self._timeout,

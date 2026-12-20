@@ -176,7 +176,7 @@ Settings come from environment variables (see `.env.example`). **Provider creden
 | `FINNHUB_RATE_LIMIT_PER_MIN`, `FINNHUB_FALLBACK_ON_RATE_LIMIT` | `60`, `true` | Falls back to mock when rate limited |
 | `SCHWAB_CALLBACK_URL` | `http://localhost:8000/api/admin/schwab/callback` | Must match the Schwab app |
 | `SCHWAB_TOKEN_SOURCE` | `local` | `local` (built-in login) or `remote` (optional external token service), see [Schwab token source](#schwab-token-source) |
-| `SCHWAB_TOKEN_SERVICE_URL`, `SCHWAB_TOKEN_SERVICE_APP_ID` | –, `default` | Remote mode only |
+| `SCHWAB_TOKEN_SERVICE_URL`, `SCHWAB_TOKEN_SERVICE_APP_ID` | –, `default` | Remote mode only. The URL is the client URL `…/v1/schwab/apps/<app_id>` (its app id wins) or a plain base URL, which uses `SCHWAB_TOKEN_SERVICE_APP_ID` |
 | `SCHWAB_TOKEN_SERVICE_API_KEY` | – | Fallback only; a key stored in the Admin UI wins |
 | `SCHWAB_TOKEN_SERVICE_TIMEOUT_SECONDS`, `SCHWAB_TOKEN_REFRESH_MARGIN_SECONDS`, `SCHWAB_TOKEN_SERVICE_PROBE_SECONDS` | `5`, `120`, `60` | The margin must stay below 300 |
 | `PROVIDER_REQUEST_TIMEOUT` / `PROVIDER_MAX_RETRIES` | `10.0` / `3` | |
@@ -226,7 +226,7 @@ Contract MDH expects from the token service: `GET /v1/schwab/apps/{app_id}/acces
 Switch to remote mode:
 
 1. Create an API key for MDH at the token service, bound to the Schwab app MDH should read.
-2. In the Admin UI (Providers → Schwab) set **Token source** to `remote`, enter the **Token service URL** and store the key as `token_service_api_key` (it is encrypted and masked like every other credential). The URL must be `https`, except cluster-internal hosts ending in `.svc` or `.svc.cluster.local`. `SCHWAB_TOKEN_SERVICE_API_KEY` is only a fallback when no key is stored. No restart is needed.
+2. In the Admin UI (Providers → Schwab) set **Token source** to `remote`, enter the **Token service URL** and store the key as `token_service_api_key` (it is encrypted and masked like every other credential). Paste the complete client URL the token service shows for the app, `https://tokens.example.com/v1/schwab/apps/<app_id>`; MDH takes the app id from it and calls `…/apps/<app_id>/access-token` and so on. A plain base URL (`https://tokens.example.com`) still works and uses `SCHWAB_TOKEN_SERVICE_APP_ID` (default `default`). A URL that contains `/v1/schwab` in any other form, for example ending in `/access-token`, is rejected. The URL must be `https`, except cluster-internal hosts ending in `.svc` or `.svc.cluster.local`. `SCHWAB_TOKEN_SERVICE_API_KEY` is only a fallback when no key is stored. No restart is needed.
 3. Where network policies are used, allow egress from MDH to the token service.
 4. Verify with `GET /api/admin/schwab/auth/status` (`token_source: remote`) and one option-chain request.
 

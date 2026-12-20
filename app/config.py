@@ -25,8 +25,25 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 def validate_token_service_url(url: str) -> str:
     """Return the normalized token-service URL or raise ValueError.
 
-    Requires https, except for cluster-internal hosts (``.svc`` or
-    ``.svc.cluster.local``), which may use http.
+    Accepts the client URL copied from the token service
+    (``<base>/v1/schwab/apps/<app_id>``) or a plain base URL. Requires https,
+    except for cluster-internal hosts (``.svc`` or ``.svc.cluster.local``),
+    which may use http.
+    """
+    cleaned = url.strip().rstrip("/")
+    split_token_service_url(cleaned)
+    return cleaned
+
+
+def split_token_service_url(url: str) -> tuple[str, str | None]:
+    """Split a token-service URL into ``(base_url, app_id)``.
+
+    ``<base>/v1/schwab/apps/<app_id>`` (optional trailing slash) yields the
+    base and the app id; a plain base URL yields ``(base, None)``, so the
+    caller falls back to ``SCHWAB_TOKEN_SERVICE_APP_ID``. Any other URL that
+    contains ``/v1/schwab`` (for example one ending in ``/access-token``) is
+    rejected, as are non-https URLs outside the cluster and URLs with
+    credentials, a query or a fragment.
     """
     from urllib.parse import urlsplit
 
@@ -45,7 +62,15 @@ def validate_token_service_url(url: str) -> str:
             "token service URL must use https unless the host ends in "
             ".svc or .svc.cluster.local"
         )
-    return cleaned
+    from app.providers.schwab_token_client import split_client_url
+
+    return split_client_url(cleaned)
+
+
+def resolve_token_service_target(url: str, fallback_app_id: str) -> tuple[str, str]:
+    """Return ``(base_url, app_id)``; an app id in the URL wins over the fallback."""
+    base, app_id = split_token_service_url(url)
+    return base, app_id or fallback_app_id
 
 
 def _get_app_version() -> str:

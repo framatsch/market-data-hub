@@ -145,4 +145,15 @@ describe('Schwab token source', () => {
     expect(await screen.findByText(/rejected the API key/i)).toBeTruthy();
     expect(screen.queryByText(/cannot be reached/i)).toBeNull();
   });
+
+  it('names the effective app id and explains the client URL', async () => {
+    configure(
+      { token_source: 'remote', token_service_url: 'https://tokens.example.test/v1/schwab/apps/market-data' },
+      { status: 'app_not_allowed', paused: false, token_source: 'remote', app_id: 'market-data' },
+    );
+    renderPanel(<SchwabAuthPanel />);
+    expect(await screen.findByText(/not allowed to use the Schwab app 'market-data'/i)).toBeTruthy();
+    expect(screen.getByText(/Schwab app: market-data/)).toBeTruthy();
+    expect(screen.getByText(/Client URL from the token service/)).toBeTruthy();
+  });
 });

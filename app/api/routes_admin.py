@@ -28,7 +28,11 @@ from app.admin.runtime import (
 )
 from app.api.admin_auth import AdminPrincipal, admin_auth
 from app.cache import CachePolicyUpdate, CachePolicyValues, CacheScope
-from app.config import settings, validate_token_service_url
+from app.config import (
+    resolve_token_service_target,
+    settings,
+    validate_token_service_url,
+)
 from app.models.connection import ConnectionTestResult
 from app.observability.audit import audit_log
 from app.providers.base import (
@@ -1375,6 +1379,14 @@ async def _remote_schwab_status() -> dict[str, Any]:
     paused = registry.is_provider_paused("schwab")
     if not url or not key:
         return {"status": "not_configured", "paused": paused, "token_configured": False}
+    try:
+        # A client URL (<base>/v1/schwab/apps/<app_id>) carries the app id.
+        base_url, app_id = resolve_token_service_target(
+            url, settings.SCHWAB_TOKEN_SERVICE_APP_ID
+        )
+    except ValueError:
+        # Stored before the current URL rules; the next save is validated.
+        return {"status": "not_configured", "paused": paused, "token_configured": False}
 
     from app.providers.schwab_token_client import (
         AppNotAllowed,
@@ -1383,24 +1395,21 @@ async def _remote_schwab_status() -> dict[str, Any]:
         TokenServiceError,
     )
 
+    failed = {"paused": paused, "token_configured": False, "app_id": app_id}
     try:
         async with SchwabTokenServiceClient(
-            url,
+            base_url,
             key,
-            app_id=settings.SCHWAB_TOKEN_SERVICE_APP_ID,
+            app_id=app_id,
             timeout=settings.SCHWAB_TOKEN_SERVICE_TIMEOUT_SECONDS,
         ) as client:
             service = await client.status()
     except InvalidServiceKey:
-        return {"status": "invalid_key", "paused": paused, "token_configured": False}
+        return {"status": "invalid_key", **failed}
     except AppNotAllowed:
-        return {"status": "app_not_allowed", "paused": paused, "token_configured": False}
+        return {"status": "app_not_allowed", **failed}
     except TokenServiceError:
-        return {
-            "status": "unreachable",
-            "paused": paused,
-            "token_configured": False,
-        }
+        return {"status": "unreachable", **failed}
 
     state_map = {
         "connected": "active",
@@ -1413,6 +1422,7 @@ async def _remote_schwab_status() -> dict[str, Any]:
         "paused": paused,
         "token_configured": service.state != "not_configured",
         "storage": "token-service",
+        "app_id": app_id,
     }
     refresh_expiry = service.refresh_token_expires_at
     response["expires_at"] = refresh_expiry.isoformat() if refresh_expiry else None

@@ -351,13 +351,13 @@ class ProviderConfigRepository:
 
     @staticmethod
     def _normalize_schwab_connection(connection_config: dict[str, Any]) -> dict[str, Any]:
-        """Store the token service URL trimmed, or not at all when it is blank."""
+        """Store the token service URL trimmed (no trailing slash), or not at all when blank."""
         url = connection_config.get("token_service_url")
         if not isinstance(url, str):
             return connection_config
         normalized = dict(connection_config)
         if url.strip():
-            normalized["token_service_url"] = url.strip()
+            normalized["token_service_url"] = url.strip().rstrip("/")
         else:
             normalized.pop("token_service_url")
         return normalized

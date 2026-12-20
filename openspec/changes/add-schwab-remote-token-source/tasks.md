@@ -30,6 +30,7 @@
 - [x] 4.2 Extend `GET /schwab/auth/status` with `token_source`, the remote status mapping, `access_token_expires_at` and real `days_remaining` from `refresh_token_expires_at`
 - [x] 4.3 Admin UI, Schwab provider details: a token-source selector, the token-service URL field, a API-key field (same control as other provider credentials), a remote status panel (state, days remaining, last refresh), and the OAuth buttons hidden in remote mode
 - [x] 4.4 API tests for the 409 guard and both status variants
+- [x] 4.5 Accept the client URL `<base>/v1/schwab/apps/<app_id>` copied from the token service as `token_service_url` / `SCHWAB_TOKEN_SERVICE_URL` (its `app_id` wins over `SCHWAB_TOKEN_SERVICE_APP_ID`; a plain base URL keeps working; other `/v1/schwab` forms are rejected), parsed by one helper used by config, admin API, provider and status; report the effective `app_id` in the remote status, update the admin UI helper text, and add unit tests
 
 ## 5. Observability
 
