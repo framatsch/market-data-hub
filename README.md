@@ -175,6 +175,10 @@ Settings come from environment variables (see `.env.example`). **Provider creden
 | `LSEG_RATE_LIMIT_PER_SEC`, `LSEG_CACHE_TTL_SECONDS`, `LSEG_STRICT_VALIDATION` | `10`, `5`, `false` | |
 | `FINNHUB_RATE_LIMIT_PER_MIN`, `FINNHUB_FALLBACK_ON_RATE_LIMIT` | `60`, `true` | Falls back to mock when rate limited |
 | `SCHWAB_CALLBACK_URL` | `http://localhost:8000/api/admin/schwab/callback` | Must match the Schwab app |
+| `SCHWAB_TOKEN_SOURCE` | `local` | `local` (built-in login) or `remote` (optional external token service), see [Schwab token source](#schwab-token-source) |
+| `SCHWAB_TOKEN_SERVICE_URL`, `SCHWAB_TOKEN_SERVICE_APP_ID` | –, `default` | Remote mode only |
+| `SCHWAB_TOKEN_SERVICE_API_KEY` | – | Fallback only; a key stored in the Admin UI wins |
+| `SCHWAB_TOKEN_SERVICE_TIMEOUT_SECONDS`, `SCHWAB_TOKEN_REFRESH_MARGIN_SECONDS`, `SCHWAB_TOKEN_SERVICE_PROBE_SECONDS` | `5`, `120`, `60` | The margin must stay below 300 |
 | `PROVIDER_REQUEST_TIMEOUT` / `PROVIDER_MAX_RETRIES` | `10.0` / `3` | |
 | `EARNINGS_CALENDAR_RESYNC_HOURS`, `EARNINGS_ACTUALS_WINDOW_DAYS`, `EARNINGS_RETRY_MINUTES` | `24`, `10`, `30` | See [Earnings Calendar](#earnings-calendar) |
 | `EARNINGS_DAY_CALENDAR_WEEKDAYS`, `EARNINGS_SYMBOL_RESYNC_DAYS` | `7`, `7` | Day-calendar window and weekly date check of per-symbol providers (EarningsAPI) |
@@ -197,7 +201,7 @@ python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).dec
 | `prixe` | `api_key` | |
 | `alphavantage` | `api_key` | [alphavantage.co](https://www.alphavantage.co/support/#api-key) (free key, about 25 requests per day) |
 | `financialdatasets` | `api_key` | [financialdatasets.ai](https://www.financialdatasets.ai/) (USD 0.02 per request) |
-| `schwab` | `api_key`, `app_secret`, `token_json`, optional `alert_webhook_url` | See below |
+| `schwab` | `api_key`, `app_secret`, `token_json`, optional `alert_webhook_url`; `token_service_api_key` in remote mode | See below |
 
 ### Schwab setup
 
@@ -212,6 +216,23 @@ python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).dec
 3. Store `api_key`, `app_secret` and the full contents of `token.json` as `token_json` under provider `schwab`. Keep `SCHWAB_CALLBACK_URL` identical to the portal setting.
 4. Refresh tokens expire after **7 days**; regenerate weekly (the Admin UI has a guided re-authorization). Never commit or share the token file.
 5. Verify: `curl http://localhost:8000/providers`.
+
+### Schwab token source
+
+By default MDH holds the Schwab login itself (`local`, the setup above). Optionally an external Schwab token service can hold the single login instead and hand out short-lived access tokens (`remote`). Local mode needs no token service and stays fully supported.
+
+Contract MDH expects from the token service: `GET /v1/schwab/apps/{app_id}/access-token`, `POST …/access-token/refresh` (body `{"rejected_expires_at": …}`) and `GET …/status`, authenticated with `Authorization: Bearer <service API key>`. Every token has at least 300 s of remaining lifetime; errors are Problem Details with a `code`.
+
+Switch to remote mode:
+
+1. Create an API key for MDH at the token service, bound to the Schwab app MDH should read.
+2. In the Admin UI (Providers → Schwab) set **Token source** to `remote`, enter the **Token service URL** and store the key as `token_service_api_key` (it is encrypted and masked like every other credential). The URL must be `https`, except cluster-internal hosts ending in `.svc` or `.svc.cluster.local`. `SCHWAB_TOKEN_SERVICE_API_KEY` is only a fallback when no key is stored. No restart is needed.
+3. Where network policies are used, allow egress from MDH to the token service.
+4. Verify with `GET /api/admin/schwab/auth/status` (`token_source: remote`) and one option-chain request.
+
+In remote mode MDH keeps no refresh token and no app secret, renews the access token shortly before it expires, and after a Schwab `401` asks the service for one forced refresh and retries the request once. If the service reports that a re-login is required, the provider pauses and recovers by itself once the login is renewed; no webhook is sent. The local OAuth endpoints answer `409` (`SCHWAB_TOKEN_SOURCE_REMOTE`).
+
+Roll back by setting **Token source** back to `local`. This needs a valid stored `token_json`, so re-authorize locally if necessary. Warning: a local login for a Schwab app that the token service also manages replaces the service's refresh token and breaks every other client of that app. Use `local` only for an app no token service manages, or log in at the token service again afterwards.
 
 ## Underlying Implied Volatility
 

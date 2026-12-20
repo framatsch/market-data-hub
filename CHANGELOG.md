@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Optional remote Schwab token source: `SCHWAB_TOKEN_SOURCE=remote` (or the Admin UI) lets an external token service hold the Schwab login. MDH fetches short-lived access tokens, renews them before expiry, performs one forced refresh and retry after a Schwab `401`, and recovers by itself after a re-login. New settings `SCHWAB_TOKEN_SERVICE_*` and `SCHWAB_TOKEN_REFRESH_MARGIN_SECONDS`, credential `token_service_api_key`, counter `mdh_schwab_token_fetch_total`. Local mode stays the default and is unchanged. In remote mode the local OAuth endpoints answer `409` and `GET /api/admin/schwab/auth/status` reports `token_source`.
+
+### Fixed
+
+- `GET /api/admin/schwab/auth/status` computed the expiry as "now + 7 days". It now uses the token's `creation_timestamp`, reports `expired` once 7 days have passed, and `expires_at: null` for a token without a creation time.
+- The Schwab connection test validates the token with a Market Data request instead of an account request.
+
 ## [1.16.0] - 2026-12-19
 
 ### Fixed

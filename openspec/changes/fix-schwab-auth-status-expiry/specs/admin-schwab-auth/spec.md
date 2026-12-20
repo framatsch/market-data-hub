@@ -24,9 +24,5 @@
 - **THEN** response is `{"status": "expired", "paused": true, "token_configured": true, "storage": "sqlite", "expires_at": null, "days_remaining": 0}`
 
 #### Scenario: No token configured
-- **WHEN** `schwab.token_json` does not exist in `KeyRepository` and `SCHWAB_TOKEN_PATH` fallback does not exist
+- **WHEN** `schwab.token_json` does not exist in `KeyRepository`
 - **THEN** response is `{"status": "not_configured", "paused": false, "token_configured": false}`
-
-#### Scenario: Legacy token file fallback
-- **WHEN** `schwab.token_json` does not exist in `KeyRepository` but `SCHWAB_TOKEN_PATH` exists
-- **THEN** response includes `{"token_configured": true, "storage": "file-fallback"}` and the expiry is computed from that file's creation time
