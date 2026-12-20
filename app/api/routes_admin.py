@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -1089,6 +1089,31 @@ async def _get_schwab_connection_config() -> dict[str, Any]:
     return cc
 
 
+async def _schwab_token_source() -> str:
+    cc = await _get_schwab_connection_config()
+    return str(cc.get("token_source", "local"))
+
+
+async def _remote_token_source_conflict() -> JSONResponse | None:
+    """409 Problem Details for the local OAuth endpoints while the token source is remote."""
+    if await _schwab_token_source() != "remote":
+        return None
+    return JSONResponse(
+        status_code=409,
+        media_type="application/problem+json",
+        content={
+            "type": "about:blank",
+            "title": "Schwab token source is remote",
+            "status": 409,
+            "code": "SCHWAB_TOKEN_SOURCE_REMOTE",
+            "detail": (
+                "The Schwab login is managed by the external token service. "
+                "Log in there, or switch token_source back to local."
+            ),
+        },
+    )
+
+
 @router.get("/schwab/config")
 async def get_schwab_config(_principal: PrincipalDep) -> dict[str, Any]:
     """Return Schwab connection_config (OAuth fields and request pacing)."""
@@ -1111,15 +1136,17 @@ async def update_schwab_config(
     return {"connection_config": saved.connection_config}
 
 
-@router.post("/schwab/auth/token/manual")
+@router.post("/schwab/auth/token/manual", response_model=dict[str, Any])
 async def save_schwab_token_manually(
     payload: SchwabManualTokenRequest, _principal: PrincipalDep
-) -> dict[str, Any]:
+) -> Any:
     """Save a manually pasted Schwab token_json directly in the keys DB.
 
     Used when manual_token_mode=True, when the OAuth redirect does not work and
     the token is manually extracted from the callback URL after login.
     """
+    if (conflict := await _remote_token_source_conflict()) is not None:
+        return conflict
     import json as _json
 
     try:
@@ -1137,8 +1164,10 @@ async def save_schwab_token_manually(
     return {"status": "ok", "token_expires_at": expires_at}
 
 
-@router.get("/schwab/auth/url")
-async def get_schwab_auth_url(_principal: PrincipalDep) -> dict[str, str]:
+@router.get("/schwab/auth/url", response_model=dict[str, str])
+async def get_schwab_auth_url(_principal: PrincipalDep) -> Any:
+    if (conflict := await _remote_token_source_conflict()) is not None:
+        return conflict
     if get_auth_context is None:
         raise HTTPException(status_code=503, detail="schwab-py is not installed")
 
@@ -1175,8 +1204,10 @@ def _extract_token_json(client: Any) -> str:
 @router.get("/schwab/callback", response_class=HTMLResponse)
 async def complete_schwab_auth_callback_redirect(
     request: Request, code: str, state: str
-) -> HTMLResponse:
+) -> Any:
     _ = code
+    if (conflict := await _remote_token_source_conflict()) is not None:
+        return conflict
     if client_from_received_url is None:
         return HTMLResponse(
             status_code=503, content="<h1>schwab-py is not installed.</h1>"
@@ -1249,11 +1280,15 @@ async def complete_schwab_auth_callback_redirect(
         )
 
 
-@router.post("/schwab/auth/callback", deprecated=True)
+@router.post(
+    "/schwab/auth/callback", deprecated=True, response_model=dict[str, Any]
+)
 async def complete_schwab_auth_callback(
     payload: SchwabCallbackRequest, _principal: PrincipalDep
-) -> dict[str, Any]:
+) -> Any:
     """Fallback manual URL flow"""
+    if (conflict := await _remote_token_source_conflict()) is not None:
+        return conflict
     if client_from_received_url is None:
         raise HTTPException(status_code=503, detail="schwab-py is not installed")
     key_repo = get_key_repository()
@@ -1315,6 +1350,76 @@ async def complete_schwab_auth_callback(
 
 @router.get("/schwab/auth/status")
 async def get_schwab_auth_status(_principal: PrincipalDep) -> dict[str, Any]:
+    if await _schwab_token_source() == "remote":
+        return {"token_source": "remote", **await _remote_schwab_status()}
+    return {"token_source": "local", **await _local_schwab_status()}
+
+
+async def _remote_schwab_status() -> dict[str, Any]:
+    """Status derived from the token service; never contains token values or the key."""
+    cc = await _get_schwab_connection_config()
+    url = str(cc.get("token_service_url") or "")
+    key = await get_key_repository().get("schwab", "token_service_api_key")
+    if not key and settings.SCHWAB_TOKEN_SERVICE_API_KEY is not None:
+        key = settings.SCHWAB_TOKEN_SERVICE_API_KEY.get_secret_value()
+    paused = registry.is_provider_paused("schwab")
+    if not url or not key:
+        return {"status": "not_configured", "paused": paused, "token_configured": False}
+
+    from app.providers.schwab_token_client import (
+        SchwabTokenServiceClient,
+        TokenServiceError,
+    )
+
+    try:
+        async with SchwabTokenServiceClient(
+            url,
+            key,
+            app_id=settings.SCHWAB_TOKEN_SERVICE_APP_ID,
+            timeout=settings.SCHWAB_TOKEN_SERVICE_TIMEOUT_SECONDS,
+        ) as client:
+            service = await client.status()
+    except TokenServiceError:
+        return {
+            "status": "unreachable",
+            "paused": paused,
+            "token_configured": False,
+        }
+
+    state_map = {
+        "connected": "active",
+        "reauth_required": "expired",
+        "not_configured": "not_configured",
+    }
+    status = state_map.get(service.state, "unreachable")
+    response: dict[str, Any] = {
+        "status": status,
+        "paused": paused,
+        "token_configured": service.state != "not_configured",
+        "storage": "token-service",
+    }
+    refresh_expiry = service.refresh_token_expires_at
+    response["expires_at"] = refresh_expiry.isoformat() if refresh_expiry else None
+    if refresh_expiry is not None:
+        remaining = refresh_expiry - datetime.now(UTC)
+        response["days_remaining"] = (
+            0 if remaining <= timedelta(0) or status == "expired" else remaining.days
+        )
+    elif status == "expired":
+        response["days_remaining"] = 0
+    provider = registry.get_provider_instance("schwab")
+    session = getattr(provider, "_remote", None)
+    cached = session.token if session is not None else None
+    access_expiry = cached.expires_at if cached is not None else None
+    response["access_token_expires_at"] = (
+        access_expiry.isoformat() if access_expiry else None
+    )
+    last = service.last_refresh_at
+    response["last_refresh_at"] = last.isoformat() if last else None
+    return response
+
+
+async def _local_schwab_status() -> dict[str, Any]:
     callback_error = _get_schwab_callback_error()
     if callback_error:
         return {"status": "callback_error", "error": callback_error, "paused": True}

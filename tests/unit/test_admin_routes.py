@@ -1,8 +1,11 @@
 import asyncio
+import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
+import httpx
 import pytest
+import respx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -751,6 +754,7 @@ def test_schwab_status_paused(client, monkeypatch) -> None:
         "app.api.routes_admin.registry.is_provider_paused", lambda name: True
     )
     assert client.get("/api/admin/schwab/auth/status").json() == {
+        "token_source": "local",
         "status": "expired",
         "paused": True,
         "token_configured": True,
@@ -762,6 +766,7 @@ def test_schwab_status_paused(client, monkeypatch) -> None:
 
 def test_schwab_status_not_configured(client, schwab_not_paused) -> None:
     assert client.get("/api/admin/schwab/auth/status").json() == {
+        "token_source": "local",
         "status": "not_configured",
         "paused": False,
         "token_configured": False,
@@ -853,3 +858,132 @@ def test_token_service_api_key_not_logged_or_audited(client, caplog) -> None:
     assert secret not in caplog.text
     redacted = ObservabilityMiddleware._redact_params({"token_service_api_key": secret})
     assert redacted["token_service_api_key"] == "[REDACTED]"
+
+
+# ---------------------------------------------------------------------------
+# Remote token source: 409 guard and status
+# ---------------------------------------------------------------------------
+
+_SERVICE = "https://tokens.example.test"
+
+
+def _switch_to_remote(client, url: str = _SERVICE) -> None:
+    response = client.put(
+        "/api/admin/schwab/config",
+        json={"token_source": "remote", "token_service_url": url},
+    )
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "kwargs"),
+    [
+        ("get", "/api/admin/schwab/auth/url", {}),
+        ("get", "/api/admin/schwab/callback?code=c&state=s", {}),
+        ("post", "/api/admin/schwab/auth/callback", {"json": {"received_url": "https://x/?code=c"}}),
+        ("post", "/api/admin/schwab/auth/token/manual", {"json": {"token_json": "{}"}}),
+    ],
+)
+def test_oauth_routes_return_409_in_remote_mode(client, method, path, kwargs) -> None:
+    _switch_to_remote(client)
+    response = getattr(client, method)(path, **kwargs)
+    assert response.status_code == 409
+    assert response.headers["content-type"].startswith("application/problem+json")
+    body = response.json()
+    assert body["code"] == "SCHWAB_TOKEN_SOURCE_REMOTE"
+    assert body["status"] == 409
+    assert "token service" in body["detail"]
+
+
+def test_remote_guard_keeps_stored_local_credentials(client) -> None:
+    _save_schwab_token(_aged_token(timedelta(days=1)))
+    _switch_to_remote(client)
+    client.get("/api/admin/schwab/auth/url")
+    token = asyncio.run(get_key_repository().get("schwab", "token_json"))
+    assert token is not None
+    client.put("/api/admin/schwab/config", json={"token_source": "local"})
+    assert client.post(
+        "/api/admin/schwab/auth/token/manual", json={"token_json": "not json"}
+    ).status_code == 422  # reachable again in local mode
+
+
+def _service_key(client) -> None:
+    client.put("/api/admin/credentials/schwab", json={"token_service_api_key": "fake-key"})
+
+
+@respx.mock
+def test_remote_status_connected(client, schwab_not_paused) -> None:
+    _switch_to_remote(client)
+    _service_key(client)
+    refresh_expiry = datetime.now(UTC) + timedelta(days=3, hours=2)
+    route = respx.get(f"{_SERVICE}/v1/schwab/apps/default/status").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "state": "connected",
+                "expires_at": "2026-12-21T10:30:00Z",
+                "refresh_token_expires_at": refresh_expiry.isoformat(),
+                "last_refresh_at": "2026-12-21T10:00:00Z",
+            },
+        )
+    )
+    body = client.get("/api/admin/schwab/auth/status").json()
+    assert body["token_source"] == "remote"
+    assert body["status"] == "active"
+    assert body["days_remaining"] == 3
+    assert body["expires_at"] == refresh_expiry.isoformat()
+    assert body["last_refresh_at"] == "2026-12-21T10:00:00+00:00"
+    assert body["storage"] == "token-service"
+    assert route.calls[0].request.headers["authorization"] == "Bearer fake-key"
+    assert "fake-key" not in json.dumps(body)
+    assert "access_token" not in body
+
+
+@respx.mock
+def test_remote_status_reauth_required_is_expired(client, schwab_not_paused) -> None:
+    _switch_to_remote(client)
+    _service_key(client)
+    respx.get(f"{_SERVICE}/v1/schwab/apps/default/status").mock(
+        return_value=httpx.Response(200, json={"state": "reauth_required"})
+    )
+    body = client.get("/api/admin/schwab/auth/status").json()
+    assert body["status"] == "expired"
+    assert body["days_remaining"] == 0
+    assert body["expires_at"] is None
+
+
+@respx.mock
+def test_remote_status_not_configured_at_service(client, schwab_not_paused) -> None:
+    _switch_to_remote(client)
+    _service_key(client)
+    respx.get(f"{_SERVICE}/v1/schwab/apps/default/status").mock(
+        return_value=httpx.Response(200, json={"state": "not_configured"})
+    )
+    body = client.get("/api/admin/schwab/auth/status").json()
+    assert body["status"] == "not_configured"
+    assert body["token_configured"] is False
+
+
+@respx.mock
+def test_remote_status_unreachable(client, schwab_not_paused) -> None:
+    _switch_to_remote(client)
+    _service_key(client)
+    respx.get(f"{_SERVICE}/v1/schwab/apps/default/status").mock(
+        side_effect=httpx.ConnectError("down")
+    )
+    body = client.get("/api/admin/schwab/auth/status").json()
+    assert body["token_source"] == "remote"
+    assert body["status"] == "unreachable"
+
+
+@respx.mock
+def test_remote_status_without_url_or_key_makes_no_call(client, schwab_not_paused) -> None:
+    client.put("/api/admin/schwab/config", json={"token_source": "remote"})
+    body = client.get("/api/admin/schwab/auth/status").json()
+    assert body["status"] == "not_configured"
+    assert len(respx.calls) == 0
+
+
+def test_local_status_reports_local_source(client, schwab_not_paused) -> None:
+    _save_schwab_token(_aged_token(timedelta(days=1)))
+    assert client.get("/api/admin/schwab/auth/status").json()["token_source"] == "local"
