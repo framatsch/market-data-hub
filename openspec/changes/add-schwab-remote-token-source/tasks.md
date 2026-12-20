@@ -28,7 +28,7 @@
 
 - [x] 4.1 Guard the OAuth routes (`/schwab/auth/url`, `/schwab/callback`, `/schwab/auth/callback`, `/schwab/auth/token/manual`, disconnect) with 409 `SCHWAB_TOKEN_SOURCE_REMOTE` in remote mode
 - [x] 4.2 Extend `GET /schwab/auth/status` with `token_source`, the remote status mapping, `access_token_expires_at` and real `days_remaining` from `refresh_token_expires_at`
-- [ ] 4.3 Admin UI, Schwab provider details: a token-source selector, the token-service URL field, a API-key field (same control as other provider credentials), a remote status panel (state, days remaining, last refresh), and the OAuth buttons hidden in remote mode
+- [x] 4.3 Admin UI, Schwab provider details: a token-source selector, the token-service URL field, a API-key field (same control as other provider credentials), a remote status panel (state, days remaining, last refresh), and the OAuth buttons hidden in remote mode
 - [x] 4.4 API tests for the 409 guard and both status variants
 
 ## 5. Observability

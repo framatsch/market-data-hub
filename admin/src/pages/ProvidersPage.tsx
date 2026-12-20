@@ -30,7 +30,7 @@ import { ProviderDetailsPanel } from '../components/provider/ProviderDetailsPane
 import { ApiKeyAuthSection } from '../components/provider/ApiKeyAuthSection';
 import { IbkrConnectionSection } from '../components/provider/IbkrConnectionSection';
 import { IbkrWebConnectionSection } from '../components/provider/IbkrWebConnectionSection';
-import { SchwabOAuthSection } from '../components/provider/SchwabOAuthSection';
+import { SchwabAuthPanel } from '../components/provider/SchwabOAuthSection';
 
 type FilterType = 'all' | 'active' | 'inactive' | 'healthy' | 'not-configured';
 
@@ -75,12 +75,7 @@ function capabilityLabel(capability: string) {
 
 function renderAuthSection(provider: Provider) {
   if (provider.name === 'schwab') {
-    return (
-      <>
-        <ApiKeyAuthSection providerName="schwab" visibleCredentials={["api_key", "app_secret"]} />
-        <SchwabOAuthSection />
-      </>
-    );
+    return <SchwabAuthPanel />;
   }
   if (provider.name === 'ibkr') {
     return <IbkrConnectionSection />;

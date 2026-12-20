@@ -13,9 +13,11 @@ import {
   TextField,
   Divider,
   Tooltip,
+  MenuItem,
 } from '@mui/material';
 import { fetcher, getErrorMessage } from '../../lib/api';
-import type { SchwabAuthStatus, SchwabConfigResponse } from '../../types';
+import { ApiKeyAuthSection } from './ApiKeyAuthSection';
+import type { SchwabAuthStatus, SchwabConfigResponse, SchwabTokenSource } from '../../types';
 
 export function SchwabOAuthSection() {
   const qc = useQueryClient();
@@ -51,6 +53,13 @@ export function SchwabOAuthSection() {
   const ratePerMin = ratePerMinEdit ?? String(configQuery.data?.connection_config.rate_limit_per_min ?? '');
   const maxWait = maxWaitEdit ?? String(configQuery.data?.connection_config.rate_limit_max_wait_seconds ?? '');
   const [manualTokenJson, setManualTokenJson] = useState('');
+  const [tokenSourceEdit, setTokenSource] = useState<SchwabTokenSource | undefined>();
+  const [tokenServiceUrlEdit, setTokenServiceUrl] = useState<string | undefined>();
+  const tokenSource: SchwabTokenSource =
+    tokenSourceEdit ?? configQuery.data?.connection_config.token_source ?? 'local';
+  const tokenServiceUrl =
+    tokenServiceUrlEdit ?? configQuery.data?.connection_config.token_service_url ?? '';
+  const isRemote = tokenSource === 'remote';
 
   // Poll the external OAuth flow, with cleanup on completion, retry and unmount.
   const { refetch: refetchStatus } = statusQuery;
@@ -91,12 +100,17 @@ export function SchwabOAuthSection() {
           callback_url: callbackUrl,
           manual_token_mode: manualTokenMode,
           force_refresh_token: forceRefreshToken,
+          token_source: tokenSource,
+          token_service_url: tokenServiceUrl.trim(),
           ...(ratePerMin !== '' && { rate_limit_per_min: Number(ratePerMin) }),
           ...(maxWait !== '' && { rate_limit_max_wait_seconds: Number(maxWait) }),
         }),
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['schwab', 'config'] });
+      qc.invalidateQueries({ queryKey: ['schwab', 'status'] });
+      setTokenSource(undefined);
+      setTokenServiceUrl(undefined);
       setSnackbar({ open: true, message: 'Configuration saved', severity: 'success' });
     },
     onError: (err) =>
@@ -160,7 +174,7 @@ export function SchwabOAuthSection() {
   return (
     <Box sx={{ mt: 3, pt: 3, borderTop: 1, borderColor: 'divider' }}>
       <Typography variant="subtitle2" gutterBottom>
-        OAuth Authorization
+        {isRemote ? 'Token Service' : 'OAuth Authorization'}
       </Typography>
 
       {/* Status */}
@@ -172,11 +186,33 @@ export function SchwabOAuthSection() {
         />
         {statusQuery.data?.expires_at && (
           <Typography variant="body2" color="text.secondary">
-            Expires at: {new Date(statusQuery.data.expires_at).toLocaleString()}
+            {isRemote ? 'Login expires at' : 'Expires at'}: {new Date(statusQuery.data.expires_at).toLocaleString()}
             {daysRemaining !== undefined && ` (${daysRemaining} days)`}
           </Typography>
         )}
       </Box>
+
+      {isRemote && statusQuery.data?.token_source === 'remote' && (
+        <Box sx={{ mb: 2 }}>
+          {statusQuery.data.access_token_expires_at && (
+            <Typography variant="body2" color="text.secondary">
+              Access token expires at: {new Date(statusQuery.data.access_token_expires_at).toLocaleString()}
+            </Typography>
+          )}
+          {statusQuery.data.last_refresh_at && (
+            <Typography variant="body2" color="text.secondary">
+              Last refresh: {new Date(statusQuery.data.last_refresh_at).toLocaleString()}
+            </Typography>
+          )}
+          {(status === 'expired' || status === 'unreachable') && (
+            <Alert severity={status === 'expired' ? 'error' : 'warning'} sx={{ mt: 1 }}>
+              {status === 'expired'
+                ? 'Re-authorization required: log in at the token service.'
+                : 'The token service cannot be reached.'}
+            </Alert>
+          )}
+        </Box>
+      )}
 
       {status === 'callback_error' && statusQuery.data?.error && (
         <Alert severity="error" sx={{ mb: 2 }}>
@@ -191,6 +227,33 @@ export function SchwabOAuthSection() {
         Configuration
       </Typography>
 
+      <TextField
+        select
+        label="Token source"
+        value={tokenSource}
+        onChange={(e) => setTokenSource(e.target.value as SchwabTokenSource)}
+        size="small"
+        sx={{ mb: 1, minWidth: 260 }}
+        helperText="local: built-in Schwab login. remote: an external token service holds the login."
+      >
+        <MenuItem value="local">Local (Schwab OAuth)</MenuItem>
+        <MenuItem value="remote">Remote (token service)</MenuItem>
+      </TextField>
+
+      {isRemote && (
+        <TextField
+          label="Token service URL"
+          value={tokenServiceUrl}
+          onChange={(e) => setTokenServiceUrl(e.target.value)}
+          fullWidth
+          size="small"
+          sx={{ mb: 1 }}
+          helperText="https URL, or an http URL for a cluster-internal host (.svc). The API key is entered in the credentials above."
+        />
+      )}
+
+      {!isRemote && (
+      <>
       {/* Redirect-URI */}
       <TextField
         label="Redirect URI (callback_url)"
@@ -231,6 +294,9 @@ export function SchwabOAuthSection() {
         />
       </Tooltip>
 
+      </>
+      )}
+
       {/* Request pacing (per-second limit: Rate limit/sec in the provider config) */}
       <Box sx={{ display: 'flex', gap: 2, mt: 1.5 }}>
         <TextField
@@ -266,8 +332,8 @@ export function SchwabOAuthSection() {
 
       <Divider sx={{ my: 2 }} />
 
-      {/* ── OAuth-Flow oder Manueller Token ── */}
-      {manualTokenMode ? (
+      {/* ── OAuth-Flow oder Manueller Token (hidden in remote mode) ── */}
+      {isRemote ? null : manualTokenMode ? (
         <Box>
           <Typography variant="subtitle2" gutterBottom>
             Insert Token manually
@@ -344,5 +410,26 @@ export function SchwabOAuthSection() {
         </Alert>
       </Snackbar>
     </Box>
+  );
+}
+
+/**
+ * Schwab credentials and token-source settings. The credential fields depend on
+ * the token source: app key and secret for local, the service API key for remote.
+ */
+export function SchwabAuthPanel() {
+  const configQuery = useQuery<SchwabConfigResponse>({
+    queryKey: ['schwab', 'config'],
+    queryFn: () => fetcher('/api/admin/schwab/config'),
+  });
+  const remote = configQuery.data?.connection_config.token_source === 'remote';
+  return (
+    <>
+      <ApiKeyAuthSection
+        providerName="schwab"
+        visibleCredentials={remote ? ['token_service_api_key'] : ['api_key', 'app_secret']}
+      />
+      <SchwabOAuthSection />
+    </>
   );
 }

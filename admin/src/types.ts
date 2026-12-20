@@ -51,11 +51,16 @@ export interface ProviderUsage {
   day_exhausted: boolean;
 }
 
+export type SchwabTokenSource = 'local' | 'remote';
+
 export interface SchwabAuthStatus {
-  status: 'active' | 'expired' | 'missing' | 'not_configured' | 'callback_error';
+  status: 'active' | 'expired' | 'missing' | 'not_configured' | 'callback_error' | 'unreachable';
   paused: boolean;
+  token_source?: SchwabTokenSource;
   days_remaining?: number;
-  expires_at?: string;
+  expires_at?: string | null;
+  access_token_expires_at?: string | null;
+  last_refresh_at?: string | null;
   error?: string;
 }
 
@@ -65,6 +70,8 @@ export interface SchwabConnectionConfig {
   force_refresh_token: boolean;
   rate_limit_per_min: number;
   rate_limit_max_wait_seconds: number;
+  token_source?: SchwabTokenSource;
+  token_service_url?: string;
 }
 
 export interface SchwabConfigResponse {
