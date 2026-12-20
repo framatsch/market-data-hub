@@ -15,4 +15,4 @@
 
 ## 4. Checks
 
-- [ ] 4.1 Run `openspec validate fix-schwab-auth-status-expiry --strict`, `uv run pytest`, `ruff` and `mypy`; confirm the oasdiff REST contract gate is green
+- [x] 4.1 Run `openspec validate fix-schwab-auth-status-expiry --strict`, `uv run pytest`, `ruff` and `mypy`; confirm the oasdiff REST contract gate is green

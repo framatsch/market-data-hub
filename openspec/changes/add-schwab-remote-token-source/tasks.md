@@ -39,4 +39,4 @@
 
 - [x] 6.1 README / operations doc: the token-source switch, creating the API key at the token service and entering it in the admin UI, the environment fallback, NetworkPolicy egress to the token service, and the migration and rollback steps from `design.md`
 - [x] 6.2 Run `openspec validate add-schwab-remote-token-source --strict`, `uv run pytest`, `ruff` and `mypy`
-- [ ] 6.3 Confirm the oasdiff REST contract gate is green. Only additive admin fields change
+- [x] 6.3 Confirm the oasdiff REST contract gate is green. Only additive admin fields change
