@@ -37,6 +37,7 @@ _AUDIT_REDACTED_KEYS = {
     "token_json",
     "api_key",
     "app_secret",
+    "token_service_api_key",
     "password",
 }
 _REQUEST_ID = re.compile(r"[A-Za-z0-9._:-]{1,128}")

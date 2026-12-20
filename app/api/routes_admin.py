@@ -10,7 +10,14 @@ from urllib.parse import urlencode
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    ValidationError,
+    field_validator,
+)
 
 from app import cache as response_cache
 from app.admin.provider_config_repository import KNOWN_PROVIDERS, ProviderRuntimeConfig
@@ -21,7 +28,7 @@ from app.admin.runtime import (
 )
 from app.api.admin_auth import AdminPrincipal, admin_auth
 from app.cache import CachePolicyUpdate, CachePolicyValues, CacheScope
-from app.config import settings
+from app.config import settings, validate_token_service_url
 from app.models.connection import ConnectionTestResult
 from app.observability.audit import audit_log
 from app.providers.base import (
@@ -78,7 +85,13 @@ class TokenExchangeRequest(BaseModel):
 PrincipalDep = Annotated[AdminPrincipal, Depends(admin_auth)]
 
 CREDENTIAL_ALLOWLIST: dict[str, set[str]] = {
-    "schwab": {"api_key", "app_secret", "token_json", "alert_webhook_url"},
+    "schwab": {
+        "api_key",
+        "app_secret",
+        "token_json",
+        "alert_webhook_url",
+        "token_service_api_key",
+    },
     "finnhub": {"api_key"},
     "polygon": {"api_key"},
     "lseg": {"app_key", "username", "password"},
@@ -208,6 +221,16 @@ class SchwabConfigUpdate(BaseModel):
     # the per-minute window, max wait 0 rejects immediately.
     rate_limit_per_min: int | None = Field(default=None, ge=0, le=120)
     rate_limit_max_wait_seconds: float | None = Field(default=None, ge=0, le=30)
+    # Optional external token service (see SCHWAB_TOKEN_SOURCE).
+    token_source: Literal["local", "remote"] | None = None
+    token_service_url: str | None = None
+
+    @field_validator("token_service_url")
+    @classmethod
+    def _check_token_service_url(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None if value is None else ""
+        return validate_token_service_url(value)
 
 
 class SchwabManualTokenRequest(BaseModel):
@@ -426,6 +449,9 @@ async def update_admin_credentials(
         _validate_credential(provider_name, credential_name)
         await get_key_repository().save(provider_name, credential_name, value)
         updated.append(credential_name)
+    if provider_name == "schwab" and "token_service_api_key" in updated:
+        # The provider drops its cached client and token and uses the new key.
+        await registry.reload_from_config(get_provider_config_repository())
     return {"updated": updated, "errors": []}
 
 
@@ -1054,6 +1080,8 @@ async def _get_schwab_connection_config() -> dict[str, Any]:
     cc.setdefault(
         "rate_limit_max_wait_seconds", settings.SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS
     )
+    cc.setdefault("token_source", settings.SCHWAB_TOKEN_SOURCE)
+    cc.setdefault("token_service_url", settings.SCHWAB_TOKEN_SERVICE_URL)
     return cc
 
 

@@ -80,3 +80,63 @@ def test_history_store_settings_defaults_and_validation():
                 {"HISTORY_STORE_RESYNC_SECONDS": -1}):
         with pytest.raises(ValidationError):
             Settings(_env_file=None, **bad)
+
+
+def test_token_service_defaults_keep_local_mode() -> None:
+    s = Settings(**_base_overrides())
+    assert s.SCHWAB_TOKEN_SOURCE == "local"
+    assert s.SCHWAB_TOKEN_SERVICE_URL == ""
+    assert s.SCHWAB_TOKEN_SERVICE_APP_ID == "default"
+    assert s.SCHWAB_TOKEN_SERVICE_API_KEY is None
+    assert s.SCHWAB_TOKEN_SERVICE_TIMEOUT_SECONDS == 5
+    assert s.SCHWAB_TOKEN_REFRESH_MARGIN_SECONDS == 120
+    assert s.SCHWAB_TOKEN_SERVICE_PROBE_SECONDS == 60
+
+
+@pytest.mark.parametrize("margin", [300, 301, -1])
+def test_token_refresh_margin_must_stay_below_guaranteed_lifetime(margin: int) -> None:
+    with pytest.raises(ValueError):
+        Settings(**_base_overrides(), SCHWAB_TOKEN_REFRESH_MARGIN_SECONDS=margin)
+
+
+def test_token_refresh_margin_below_300_accepted() -> None:
+    assert (
+        Settings(
+            **_base_overrides(), SCHWAB_TOKEN_REFRESH_MARGIN_SECONDS=299
+        ).SCHWAB_TOKEN_REFRESH_MARGIN_SECONDS
+        == 299
+    )
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://tokens.example.com",
+        "https://tokens.example.com/",
+        "http://token-service.ns.svc",
+        "http://token-service.ns.svc.cluster.local:8080",
+    ],
+)
+def test_token_service_url_accepted(url: str) -> None:
+    s = Settings(**_base_overrides(), SCHWAB_TOKEN_SERVICE_URL=url)
+    assert s.SCHWAB_TOKEN_SERVICE_URL == url.rstrip("/")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://tokens.example.com",
+        "ftp://tokens.example.com",
+        "tokens.example.com",
+        "https://user:pw@tokens.example.com",
+        "http://evil.svc.example.com",
+    ],
+)
+def test_token_service_url_rejected(url: str) -> None:
+    with pytest.raises(ValueError):
+        Settings(**_base_overrides(), SCHWAB_TOKEN_SERVICE_URL=url)
+
+
+def test_token_source_rejects_unknown_value() -> None:
+    with pytest.raises(ValueError):
+        Settings(**_base_overrides(), SCHWAB_TOKEN_SOURCE="both")

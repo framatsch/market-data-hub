@@ -4,9 +4,9 @@
 
 ## 1. Configuration
 
-- [ ] 1.1 Add `SCHWAB_TOKEN_SOURCE` (`local`|`remote`, default `local`), `SCHWAB_TOKEN_SERVICE_URL`, `SCHWAB_TOKEN_SERVICE_APP_ID` (default `default`), `SCHWAB_TOKEN_SERVICE_API_KEY` (fallback only), `SCHWAB_TOKEN_SERVICE_TIMEOUT_SECONDS` (5), `SCHWAB_TOKEN_REFRESH_MARGIN_SECONDS` (120, rejected at 300 or more) and `SCHWAB_TOKEN_SERVICE_PROBE_SECONDS` (60) to `app/config.py`, and document them in `.env.example`
-- [ ] 1.2 Extend `SchwabConfigUpdate` with `token_source` and `token_service_url`, using a 422 on invalid values and the URL rule (https unless `.svc`/`.svc.cluster.local`)
-- [ ] 1.3 Add credential `token_service_api_key` to the allowed Schwab credentials (`PUT /credentials/schwab`), handled like every other provider credential (encrypted, masked in `GET /credentials`, revealable by an admin). The stored key wins over the environment fallback, and storing it reloads the provider. Redaction test: the key never appears in MCP or logs
+- [x] 1.1 Add `SCHWAB_TOKEN_SOURCE` (`local`|`remote`, default `local`), `SCHWAB_TOKEN_SERVICE_URL`, `SCHWAB_TOKEN_SERVICE_APP_ID` (default `default`), `SCHWAB_TOKEN_SERVICE_API_KEY` (fallback only), `SCHWAB_TOKEN_SERVICE_TIMEOUT_SECONDS` (5), `SCHWAB_TOKEN_REFRESH_MARGIN_SECONDS` (120, rejected at 300 or more) and `SCHWAB_TOKEN_SERVICE_PROBE_SECONDS` (60) to `app/config.py`, and document them in `.env.example`
+- [x] 1.2 Extend `SchwabConfigUpdate` with `token_source` and `token_service_url`, using a 422 on invalid values and the URL rule (https unless `.svc`/`.svc.cluster.local`)
+- [x] 1.3 Add credential `token_service_api_key` to the allowed Schwab credentials (`PUT /credentials/schwab`), handled like every other provider credential (encrypted, masked in `GET /credentials`, revealable by an admin). The stored key wins over the environment fallback, and storing it reloads the provider. Redaction test: the key never appears in MCP or logs
 
 ## 2. Token service client
 

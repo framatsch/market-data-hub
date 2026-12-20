@@ -766,3 +766,90 @@ def test_schwab_status_not_configured(client, schwab_not_paused) -> None:
         "paused": False,
         "token_configured": False,
     }
+
+
+# ---------------------------------------------------------------------------
+# Token source configuration and the token_service_api_key credential
+# ---------------------------------------------------------------------------
+
+
+def test_schwab_token_source_defaults_to_local(client) -> None:
+    cc = client.get("/api/admin/schwab/config").json()["connection_config"]
+    assert cc["token_source"] == "local"
+    assert cc["token_service_url"] == ""
+
+
+def test_schwab_token_source_save_and_validate(client) -> None:
+    saved = client.put(
+        "/api/admin/schwab/config",
+        json={
+            "token_source": "remote",
+            "token_service_url": "http://token-service.ns.svc.cluster.local/",
+        },
+    )
+    assert saved.status_code == 200
+    cc = client.get("/api/admin/schwab/config").json()["connection_config"]
+    assert cc["token_source"] == "remote"
+    assert cc["token_service_url"] == "http://token-service.ns.svc.cluster.local"
+
+    for payload in (
+        {"token_source": "both"},
+        {"token_service_url": "http://tokens.example.com"},
+        {"token_service_url": "not a url"},
+    ):
+        assert client.put("/api/admin/schwab/config", json=payload).status_code == 422
+    after = client.get("/api/admin/schwab/config").json()["connection_config"]
+    assert after["token_source"] == "remote"
+
+
+def test_schwab_token_source_validated_via_generic_provider_config(client) -> None:
+    response = client.put(
+        "/api/admin/providers/schwab/config",
+        json={"connection_config": {"token_source": "both"}},
+    )
+    assert response.status_code in (400, 422)
+
+
+def test_token_service_api_key_is_a_normal_credential(client, monkeypatch) -> None:
+    reloads = []
+
+    async def fake_reload(*args):
+        reloads.append(args)
+
+    monkeypatch.setattr("app.api.routes_admin.registry.reload_from_config", fake_reload)
+    secret = "fake-service-key-123"
+    response = client.put(
+        "/api/admin/credentials/schwab", json={"token_service_api_key": secret}
+    )
+    assert response.status_code == 200
+    assert response.json()["updated"] == ["token_service_api_key"]
+    assert len(reloads) == 1  # storing the key reloads the provider
+
+    listing = client.get("/api/admin/credentials")
+    assert secret not in listing.text
+    entry = next(
+        i
+        for i in listing.json()
+        if i["provider"] == "schwab" and i["credential_name"] == "token_service_api_key"
+    )
+    assert entry["set"] is True and "value" not in entry
+
+    reveal = client.get(
+        "/api/admin/credentials/schwab/token_service_api_key/reveal"
+    )
+    assert reveal.status_code == 200
+    assert reveal.json()["value"] == secret
+    keys = client.get("/api/admin/keys")
+    assert secret not in keys.text
+
+
+def test_token_service_api_key_not_logged_or_audited(client, caplog) -> None:
+    from app.observability.middleware import ObservabilityMiddleware
+
+    secret = "fake-service-key-456"
+    with caplog.at_level("DEBUG"):
+        client.put("/api/admin/credentials/schwab", json={"token_service_api_key": secret})
+        client.get("/api/admin/credentials/schwab/token_service_api_key/reveal")
+    assert secret not in caplog.text
+    redacted = ObservabilityMiddleware._redact_params({"token_service_api_key": secret})
+    assert redacted["token_service_api_key"] == "[REDACTED]"

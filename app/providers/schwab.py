@@ -225,6 +225,8 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         self.rate_limit_per_sec = settings.SCHWAB_RATE_LIMIT_PER_SEC
         self.rate_limit_per_min = settings.SCHWAB_RATE_LIMIT_PER_MIN
         self.rate_limit_max_wait = settings.SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS
+        self.token_source: str = settings.SCHWAB_TOKEN_SOURCE
+        self.token_service_url: str = settings.SCHWAB_TOKEN_SERVICE_URL
         self._pacer = RequestPacer(
             self.rate_limit_per_sec, self.rate_limit_per_min, self.rate_limit_max_wait
         )
@@ -249,6 +251,12 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
                 "rate_limit_max_wait_seconds",
                 settings.SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS,
             )
+        )
+        self.token_source = connection.get(
+            "token_source", settings.SCHWAB_TOKEN_SOURCE
+        )
+        self.token_service_url = (
+            connection.get("token_service_url") or settings.SCHWAB_TOKEN_SERVICE_URL
         )
         # Update the limits in place: slots already booked stay booked, so a config
         # reload cannot open a burst above the limit.

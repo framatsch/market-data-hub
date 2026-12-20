@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from app.config import settings
+from app.config import settings, validate_token_service_url
 from app.providers.ibkr_web_config import IbkrWebConnectionConfig
 
 STORABLE_INTERVALS = ("1h", "4h", "1d", "1w")
@@ -38,6 +38,8 @@ CONNECTION_CONFIG_ALLOWLIST: dict[str, set[str]] = {
         "force_refresh_token",
         "rate_limit_per_min",
         "rate_limit_max_wait_seconds",
+        "token_source",
+        "token_service_url",
     },
     "lseg": set(),
     "finnhub": set(),
@@ -340,6 +342,18 @@ class ProviderConfigRepository:
         if provider_name not in KNOWN_PROVIDERS:
             raise ValueError(f"Unknown provider: {provider_name}")
 
+    @staticmethod
+    def _validate_schwab_token_service(connection_config: dict[str, Any]) -> None:
+        source = connection_config.get("token_source")
+        if source is not None and source not in ("local", "remote"):
+            raise ValueError("token_source must be 'local' or 'remote'")
+        url = connection_config.get("token_service_url")
+        if url is not None:
+            if not isinstance(url, str):
+                raise ValueError("token_service_url must be a string")
+            if url.strip():
+                validate_token_service_url(url)
+
     def _validate_config(self, config: ProviderRuntimeConfig) -> None:
         self._validate_provider(config.provider_name)
         if config.timeout_seconds <= 0:
@@ -385,6 +399,8 @@ class ProviderConfigRepository:
                     or value < 0
                 ):
                     raise ValueError(f"{key} must be a non-negative number")
+        if config.provider_name == "schwab":
+            self._validate_schwab_token_service(config.connection_config)
         unknown_keys = set(config.connection_config) - allowed_connection_keys
         if unknown_keys:
             unknown = ", ".join(sorted(unknown_keys))

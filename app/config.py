@@ -22,6 +22,32 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def validate_token_service_url(url: str) -> str:
+    """Return the normalized token-service URL or raise ValueError.
+
+    Requires https, except for cluster-internal hosts (``.svc`` or
+    ``.svc.cluster.local``), which may use http.
+    """
+    from urllib.parse import urlsplit
+
+    cleaned = url.strip().rstrip("/")
+    parts = urlsplit(cleaned)
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in {"http", "https"} or not host:
+        raise ValueError("token service URL must be an absolute http(s) URL")
+    if parts.query or parts.fragment or parts.username or parts.password:
+        raise ValueError(
+            "token service URL must not contain credentials, a query or a fragment"
+        )
+    cluster_internal = host.endswith((".svc", ".svc.cluster.local"))
+    if parts.scheme != "https" and not cluster_internal:
+        raise ValueError(
+            "token service URL must use https unless the host ends in "
+            ".svc or .svc.cluster.local"
+        )
+    return cleaned
+
+
 def _get_app_version() -> str:
     try:
         pyproject_path = Path(__file__).resolve().parent.parent / "pyproject.toml"
@@ -125,6 +151,18 @@ class Settings(BaseSettings):
     # Max seconds a call waits for a free pacer slot; 0 = reject immediately
     SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS: float = 2.0
     SCHWAB_ASYNCIO: bool = True  # True = async httpx client from schwab-py
+    # Optional external Schwab token service ("remote" token source). "local" keeps
+    # the built-in OAuth flow and needs no token service.
+    SCHWAB_TOKEN_SOURCE: Literal["local", "remote"] = "local"
+    SCHWAB_TOKEN_SERVICE_URL: str = ""
+    SCHWAB_TOKEN_SERVICE_APP_ID: str = "default"
+    # Fallback only: a key stored in keys.db (credential token_service_api_key) wins.
+    SCHWAB_TOKEN_SERVICE_API_KEY: SecretStr | None = None
+    SCHWAB_TOKEN_SERVICE_TIMEOUT_SECONDS: float = Field(default=5.0, gt=0)
+    # Renew the cached token this many seconds before it expires. The token service
+    # guarantees at least 300 s of remaining lifetime, so the margin stays below that.
+    SCHWAB_TOKEN_REFRESH_MARGIN_SECONDS: int = Field(default=120, ge=0, lt=300)
+    SCHWAB_TOKEN_SERVICE_PROBE_SECONDS: float = Field(default=60.0, gt=0)
     OPTION_RANGE_MAX_EXPIRATIONS: int = Field(default=40, ge=1)
     OPTION_RANGE_MAX_DAYS: int = Field(default=400, ge=1)
     OPTION_RANGE_MAX_CONTRACTS: int = Field(default=2000, ge=1)
@@ -222,6 +260,21 @@ class Settings(BaseSettings):
     @classmethod
     def _strip_database_url(cls, value: Any) -> Any:
         return value.strip() if isinstance(value, str) else value
+
+    @field_validator("SCHWAB_TOKEN_SERVICE_URL", mode="after")
+    @classmethod
+    def _validate_token_service_url(cls, value: str) -> str:
+        return validate_token_service_url(value) if value.strip() else ""
+
+    @field_validator("SCHWAB_TOKEN_SERVICE_APP_ID", mode="after")
+    @classmethod
+    def _validate_token_service_app_id(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned or not all(c.isalnum() or c in "._-" for c in cleaned):
+            raise ValueError(
+                "SCHWAB_TOKEN_SERVICE_APP_ID must contain only letters, digits, '.', '_' or '-'"
+            )
+        return cleaned
 
     @model_validator(mode="after")
     def _validate_production_admin_auth(self) -> "Settings":
