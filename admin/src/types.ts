@@ -54,7 +54,7 @@ export interface ProviderUsage {
 export type SchwabTokenSource = 'local' | 'remote';
 
 export interface SchwabAuthStatus {
-  status: 'active' | 'expired' | 'missing' | 'not_configured' | 'callback_error' | 'unreachable';
+  status: 'active' | 'expired' | 'missing' | 'not_configured' | 'callback_error' | 'unreachable' | 'invalid_key' | 'app_not_allowed';
   paused: boolean;
   token_source?: SchwabTokenSource;
   days_remaining?: number;

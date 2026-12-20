@@ -108,4 +108,41 @@ describe('Schwab token source', () => {
       expect(put?.body).toMatchObject({ token_source: 'remote', token_service_url: 'https://tokens.example.test' });
     });
   });
+
+  it('credential fields follow the selected, unsaved token source', async () => {
+    configure({ token_source: 'local' }, { status: 'active', paused: false, token_source: 'local' });
+    const user = userEvent.setup();
+    renderPanel(<SchwabAuthPanel />);
+    expect((await screen.findAllByLabelText(/app_secret/i)).length).toBeGreaterThan(0);
+    await user.click(await screen.findByLabelText(/token source/i));
+    await user.click(await screen.findByRole('option', { name: /remote/i }));
+    await waitFor(() => {
+      expect(screen.getAllByLabelText(/token_service_api_key/i).length).toBeGreaterThan(0);
+    });
+    expect(screen.queryAllByLabelText(/app_secret/i)).toHaveLength(0);
+  });
+
+  it('does not send an unchanged token service URL', async () => {
+    configure(
+      { token_source: 'remote', token_service_url: 'https://from-environment.example.test' },
+      { status: 'active', paused: false, token_source: 'remote' },
+    );
+    const user = userEvent.setup();
+    renderPanel(<SchwabAuthPanel />);
+    await screen.findByLabelText(/token service url/i);
+    await user.click(screen.getByRole('button', { name: /save configuration/i }));
+    await waitFor(() => {
+      expect(state.calls.some((c) => c.method === 'PUT' && c.url === '/api/admin/schwab/config')).toBe(true);
+    });
+    const put = state.calls.find((c) => c.method === 'PUT' && c.url === '/api/admin/schwab/config');
+    expect(put?.body).not.toHaveProperty('token_service_url');
+    expect(put?.body).not.toHaveProperty('token_source');
+  });
+
+  it('tells a rejected API key apart from an unreachable service', async () => {
+    configure({ token_source: 'remote' }, { status: 'invalid_key', paused: false, token_source: 'remote' });
+    renderPanel(<SchwabAuthPanel />);
+    expect(await screen.findByText(/rejected the API key/i)).toBeTruthy();
+    expect(screen.queryByText(/cannot be reached/i)).toBeNull();
+  });
 });

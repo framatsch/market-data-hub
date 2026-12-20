@@ -19,7 +19,13 @@ import { fetcher, getErrorMessage } from '../../lib/api';
 import { ApiKeyAuthSection } from './ApiKeyAuthSection';
 import type { SchwabAuthStatus, SchwabConfigResponse, SchwabTokenSource } from '../../types';
 
-export function SchwabOAuthSection() {
+interface SchwabOAuthSectionProps {
+  /** Unsaved token-source selection, when owned by the parent (controlled). */
+  tokenSourceEdit?: SchwabTokenSource;
+  onTokenSourceEdit?: (value: SchwabTokenSource | undefined) => void;
+}
+
+export function SchwabOAuthSection({ tokenSourceEdit: controlledEdit, onTokenSourceEdit }: SchwabOAuthSectionProps = {}) {
   const qc = useQueryClient();
 
   const [isPolling, setIsPolling] = useState(false);
@@ -53,7 +59,10 @@ export function SchwabOAuthSection() {
   const ratePerMin = ratePerMinEdit ?? String(configQuery.data?.connection_config.rate_limit_per_min ?? '');
   const maxWait = maxWaitEdit ?? String(configQuery.data?.connection_config.rate_limit_max_wait_seconds ?? '');
   const [manualTokenJson, setManualTokenJson] = useState('');
-  const [tokenSourceEdit, setTokenSource] = useState<SchwabTokenSource | undefined>();
+  const [internalSourceEdit, setInternalSourceEdit] = useState<SchwabTokenSource | undefined>();
+  const controlled = onTokenSourceEdit !== undefined;
+  const tokenSourceEdit = controlled ? controlledEdit : internalSourceEdit;
+  const setTokenSource = controlled ? onTokenSourceEdit : setInternalSourceEdit;
   const [tokenServiceUrlEdit, setTokenServiceUrl] = useState<string | undefined>();
   const tokenSource: SchwabTokenSource =
     tokenSourceEdit ?? configQuery.data?.connection_config.token_source ?? 'local';
@@ -100,15 +109,19 @@ export function SchwabOAuthSection() {
           callback_url: callbackUrl,
           manual_token_mode: manualTokenMode,
           force_refresh_token: forceRefreshToken,
-          token_source: tokenSource,
-          token_service_url: tokenServiceUrl.trim(),
+          // Only send what was edited: an unchanged (possibly environment-provided) value stays untouched.
+          ...(tokenSourceEdit !== undefined && { token_source: tokenSourceEdit }),
+          ...(tokenServiceUrlEdit !== undefined && { token_service_url: tokenServiceUrlEdit.trim() }),
           ...(ratePerMin !== '' && { rate_limit_per_min: Number(ratePerMin) }),
           ...(maxWait !== '' && { rate_limit_max_wait_seconds: Number(maxWait) }),
         }),
       }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['schwab', 'config'] });
-      qc.invalidateQueries({ queryKey: ['schwab', 'status'] });
+    onSuccess: async () => {
+      // Reset the edit values only after the refetch, so the fields never flash the old values.
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['schwab', 'config'] }),
+        qc.invalidateQueries({ queryKey: ['schwab', 'status'] }),
+      ]);
       setTokenSource(undefined);
       setTokenServiceUrl(undefined);
       setSnackbar({ open: true, message: 'Configuration saved', severity: 'success' });
@@ -165,7 +178,13 @@ export function SchwabOAuthSection() {
 
   if (status === 'active') {
     chipColor = daysRemaining && daysRemaining > 3 ? 'success' : 'warning';
-  } else if (status === 'expired' || status === 'not_configured' || status === 'callback_error') {
+  } else if (
+    status === 'expired' ||
+    status === 'not_configured' ||
+    status === 'callback_error' ||
+    status === 'invalid_key' ||
+    status === 'app_not_allowed'
+  ) {
     chipColor = 'error';
   }
 
@@ -204,11 +223,9 @@ export function SchwabOAuthSection() {
               Last refresh: {new Date(statusQuery.data.last_refresh_at).toLocaleString()}
             </Typography>
           )}
-          {(status === 'expired' || status === 'unreachable') && (
-            <Alert severity={status === 'expired' ? 'error' : 'warning'} sx={{ mt: 1 }}>
-              {status === 'expired'
-                ? 'Re-authorization required: log in at the token service.'
-                : 'The token service cannot be reached.'}
+          {remoteStatusMessage(status) && (
+            <Alert severity={status === 'unreachable' ? 'warning' : 'error'} sx={{ mt: 1 }}>
+              {remoteStatusMessage(status)}
             </Alert>
           )}
         </Box>
@@ -417,19 +434,36 @@ export function SchwabOAuthSection() {
  * Schwab credentials and token-source settings. The credential fields depend on
  * the token source: app key and secret for local, the service API key for remote.
  */
+function remoteStatusMessage(status: SchwabAuthStatus['status'] | undefined): string | null {
+  switch (status) {
+    case 'expired':
+      return 'Re-authorization required: log in at the token service.';
+    case 'unreachable':
+      return 'The token service cannot be reached.';
+    case 'invalid_key':
+      return 'The token service rejected the API key. Check the token_service_api_key credential.';
+    case 'app_not_allowed':
+      return 'The API key is not allowed to use this Schwab app at the token service.';
+    default:
+      return null;
+  }
+}
+
 export function SchwabAuthPanel() {
+  const [sourceEdit, setSourceEdit] = useState<SchwabTokenSource | undefined>();
   const configQuery = useQuery<SchwabConfigResponse>({
     queryKey: ['schwab', 'config'],
     queryFn: () => fetcher('/api/admin/schwab/config'),
   });
-  const remote = configQuery.data?.connection_config.token_source === 'remote';
+  // The credential fields follow the selection, saved or not.
+  const remote = (sourceEdit ?? configQuery.data?.connection_config.token_source) === 'remote';
   return (
     <>
       <ApiKeyAuthSection
         providerName="schwab"
         visibleCredentials={remote ? ['token_service_api_key'] : ['api_key', 'app_secret']}
       />
-      <SchwabOAuthSection />
+      <SchwabOAuthSection tokenSourceEdit={sourceEdit} onTokenSourceEdit={setSourceEdit} />
     </>
   );
 }
