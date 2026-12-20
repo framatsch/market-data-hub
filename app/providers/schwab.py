@@ -229,6 +229,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         self.token_source: str = settings.SCHWAB_TOKEN_SOURCE
         self.token_service_url: str = settings.SCHWAB_TOKEN_SERVICE_URL
         self._remote: RemoteTokenSession | None = None
+        self._close_tasks: set[asyncio.Task[None]] = set()
         self._pause_reason: str | None = None
         self._pacer = RequestPacer(
             self.rate_limit_per_sec, self.rate_limit_per_min, self.rate_limit_max_wait
@@ -263,7 +264,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
             connection.get("token_service_url") or settings.SCHWAB_TOKEN_SERVICE_URL
         )
         if previous != (self.token_source, self.token_service_url):
-            self.reset_remote_state()
+            self._apply_token_config_change()
         # Update the limits in place: slots already booked stay booked, so a config
         # reload cannot open a burst above the limit.
         self._pacer.per_second = self.rate_limit_per_sec
@@ -278,26 +279,51 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
     def is_remote(self) -> bool:
         return self.token_source == "remote"
 
-    def reset_remote_state(self) -> None:
-        """Drop the cached client and token and stop the probe (source, URL or key changed)."""
+    def _discard_remote_session(self) -> None:
         session, self._remote = self._remote, None
-        self._client = None
-        if self._pause_reason == "reauth_required_remote" or not self.is_remote:
-            self._paused = False
-            self._pause_reason = None
-        if session is not None:
-            try:
-                asyncio.get_running_loop().create_task(session.aclose())
-            except RuntimeError:  # no running loop: nothing is scheduled to clean up
-                pass
+        if session is None:
+            return
+        try:
+            task = asyncio.get_running_loop().create_task(session.aclose())
+        except RuntimeError:  # no running loop: nothing is scheduled to clean up
+            return
+        self._close_tasks.add(task)
+        task.add_done_callback(self._close_tasks.discard)
 
-    def _on_remote_reauth_required(self) -> None:
+    def reset_remote_state(self) -> None:
+        """Token service credentials changed: drop the cached remote session.
+
+        In local mode only the (unused) remote session is dropped; the local
+        client and a local pause stay untouched.
+        """
+        self._discard_remote_session()
+        if self.is_remote:
+            self._client = None
+            if self._pause_reason == "reauth_required_remote":
+                self._paused = False
+                self._pause_reason = None
+
+    def _apply_token_config_change(self) -> None:
+        """Token source or service URL changed: start from a clean state.
+
+        Any pause (local or remote) belongs to the previous source and is cleared.
+        """
+        self._discard_remote_session()
+        self._client = None
+        self._paused = False
+        self._pause_reason = None
+
+    def _on_remote_reauth_required(self, session: RemoteTokenSession) -> None:
+        if session is not self._remote:
+            return  # a discarded session must not pause the provider
         # No webhook in remote mode: the token service alerts.
         self._paused = True
         self._pause_reason = "reauth_required_remote"
         self._client = None
 
-    def _on_remote_recovered(self) -> None:
+    def _on_remote_recovered(self, session: RemoteTokenSession) -> None:
+        if session is not self._remote:
+            return
         self._paused = False
         self._pause_reason = None
         self._client = None
@@ -311,16 +337,19 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
 
     def _remote_session(self) -> RemoteTokenSession:
         if self._remote is None:
-            self._remote = RemoteTokenSession(
+            holder: list[RemoteTokenSession] = []
+            session = RemoteTokenSession(
                 url=self.token_service_url,
                 app_id=settings.SCHWAB_TOKEN_SERVICE_APP_ID,
                 timeout=settings.SCHWAB_TOKEN_SERVICE_TIMEOUT_SECONDS,
                 margin_seconds=settings.SCHWAB_TOKEN_REFRESH_MARGIN_SECONDS,
                 probe_seconds=settings.SCHWAB_TOKEN_SERVICE_PROBE_SECONDS,
                 api_key_loader=self._load_service_api_key,
-                on_reauth_required=self._on_remote_reauth_required,
-                on_recovered=self._on_remote_recovered,
+                on_reauth_required=lambda: self._on_remote_reauth_required(holder[0]),
+                on_recovered=lambda: self._on_remote_recovered(holder[0]),
             )
+            holder.append(session)
+            self._remote = session
         return self._remote
 
     def _cleanup_temp_token_file(self) -> None:

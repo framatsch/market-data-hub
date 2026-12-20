@@ -363,8 +363,7 @@ async def test_switching_token_source_drops_state_and_probe(remote):
         await remote.get_last_price("AAPL")
     task = remote._remote._probe_task
 
-    remote.token_source = "local"
-    remote.reset_remote_state()
+    remote.configure(_runtime_config({"token_source": "local"}))
     await asyncio.sleep(0.05)
 
     assert remote.is_paused is False
@@ -497,3 +496,189 @@ async def test_remote_test_connection_401_does_not_pause(remote):
 
 def test_module_exports_leeway_constant():
     assert remote_mod.SCHWAB_PY_LEEWAY_SECONDS == 300
+
+
+# --- review follow-ups ---------------------------------------------------------------
+
+
+def _runtime_config(connection: dict):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        enabled=True,
+        timeout_seconds=10,
+        retry_count=1,
+        retry_backoff_seconds=0.1,
+        rate_limit_per_sec=100,
+        circuit_breaker_enabled=False,
+        circuit_breaker_failure_threshold=5,
+        circuit_breaker_reset_seconds=30,
+        connection_config=connection,
+    )
+
+
+def test_source_change_clears_a_local_pause(monkeypatch):
+    provider = SchwabProvider()
+    provider._paused = True  # local pause (expired login)
+    provider.configure(_runtime_config({"token_source": "remote", "token_service_url": SERVICE}))
+    assert provider.token_source == "remote"
+    assert provider.is_paused is False
+    assert provider._pause_reason is None
+
+
+def test_url_change_clears_pause_and_drops_session(monkeypatch):
+    provider = SchwabProvider()
+    provider.configure(_runtime_config({"token_source": "remote", "token_service_url": SERVICE}))
+    provider._paused = True
+    provider._pause_reason = "reauth_required_remote"
+    provider.configure(
+        _runtime_config({"token_source": "remote", "token_service_url": "https://other.example.test"})
+    )
+    assert provider.is_paused is False
+    assert provider._remote is None
+
+
+async def test_key_change_in_local_mode_keeps_local_pause_and_client():
+    provider = SchwabProvider()
+    provider.token_source = "local"
+    provider._paused = True
+    sentinel = object()
+    provider._client = sentinel
+    provider.reset_remote_state()
+    assert provider.is_paused is True
+    assert provider._client is sentinel
+
+
+@respx.mock
+async def test_key_change_in_remote_mode_drops_client_and_token(remote):
+    respx.get(TOKEN_URL).mock(return_value=httpx.Response(200, json=_token("tok-1")))
+    respx.get(QUOTES_URL).mock(return_value=httpx.Response(200, json=QUOTE_BODY))
+    await remote.get_last_price("AAPL")
+    old = remote._remote
+    remote.reset_remote_state()
+    assert remote._client is None and remote._remote is None
+    await asyncio.sleep(0.01)
+    assert old is not None and old.token is None
+    await remote.close()
+
+
+@respx.mock
+async def test_parallel_requests_after_transient_failure_make_one_service_call(remote):
+    route = respx.get(TOKEN_URL).mock(side_effect=httpx.ConnectError("down"))
+    results = await asyncio.gather(
+        *(remote.get_last_price("AAPL") for _ in range(8)), return_exceptions=True
+    )
+    assert all(isinstance(r, ProviderConnectionError) for r in results)
+    assert route.call_count == 1
+    assert remote.is_paused is False
+    await remote.close()
+
+
+@respx.mock
+async def test_failure_backoff_ends_and_service_is_called_again(remote, monkeypatch):
+    monkeypatch.setattr(remote_mod, "TRANSIENT_BACKOFF_SECONDS", 0.05)
+    route = respx.get(TOKEN_URL).mock(side_effect=httpx.ConnectError("down"))
+    with pytest.raises(ProviderConnectionError):
+        await remote.get_last_price("AAPL")
+    await asyncio.sleep(0.08)
+    route.mock(return_value=httpx.Response(200, json=_token("tok-1")))
+    respx.get(QUOTES_URL).mock(return_value=httpx.Response(200, json=QUOTE_BODY))
+    assert str((await remote.get_last_price("AAPL")).price) == "101.5"
+    await remote.close()
+
+
+@respx.mock
+async def test_replaced_client_is_closed_after_grace_and_at_close(remote, monkeypatch):
+    monkeypatch.setattr(remote_mod, "CLIENT_CLOSE_GRACE_SECONDS", 0.05)
+    closed: list[object] = []
+
+    async def fake_close(inner):
+        closed.append(inner)
+
+    monkeypatch.setattr(remote_mod.RemoteTokenSession, "_close_inner", staticmethod(fake_close))
+    tokens = iter([_token("tok-1", 60), _token("tok-2", 60), _token("tok-3", 1800)])
+    respx.get(TOKEN_URL).mock(side_effect=lambda request: httpx.Response(200, json=next(tokens)))
+    respx.get(QUOTES_URL).mock(return_value=httpx.Response(200, json=QUOTE_BODY))
+    await remote.get_last_price("AAPL")
+    await remote.get_last_price("AAPL")  # replaces the first inner client
+    assert closed == []
+    await asyncio.sleep(0.15)
+    assert len(closed) == 1
+    await remote.get_last_price("AAPL")  # replaces the second one; closed at once on close()
+    await remote.close()
+    assert len(closed) == 3  # retired second + active third
+
+
+@respx.mock
+async def test_callbacks_of_a_discarded_session_are_ignored(remote):
+    respx.get(TOKEN_URL).mock(return_value=_problem(503, "REAUTH_REQUIRED"))
+    respx.get(STATUS_URL).mock(return_value=httpx.Response(200, json={"state": "connected"}))
+    session = remote._remote_session()
+    remote._apply_token_config_change()  # session is discarded
+    assert remote._remote is None
+    remote._on_remote_reauth_required(session)
+    assert remote.is_paused is False
+    remote._paused = True
+    remote._on_remote_recovered(session)
+    assert remote.is_paused is True  # unchanged by the stale session
+    await asyncio.sleep(0.01)
+
+
+@respx.mock
+async def test_429_retry_after_blocks_further_forced_refresh(remote):
+    respx.get(TOKEN_URL).mock(return_value=httpx.Response(200, json=_token("tok-1")))
+    refresh = respx.post(REFRESH_URL).mock(
+        return_value=httpx.Response(
+            429,
+            json={"code": "REFRESH_RATE_LIMITED"},
+            headers={"Retry-After": "30", "content-type": "application/problem+json"},
+        )
+    )
+    quotes = respx.get(QUOTES_URL).mock(return_value=httpx.Response(401, json={}))
+    for _ in range(3):
+        with pytest.raises(ProviderConnectionError):
+            await remote.get_last_price("AAPL")
+    assert refresh.call_count == 1  # blocked until Retry-After passed
+    assert quotes.call_count == 3
+    await remote.close()
+
+
+@respx.mock
+async def test_unexpected_4xx_has_its_own_message(remote):
+    respx.get(TOKEN_URL).mock(return_value=httpx.Response(422, json={"code": "BAD_REQUEST"}))
+    with pytest.raises(ProviderConnectionError) as exc:
+        await remote.get_last_price("AAPL")
+    assert "unavailable" not in str(exc.value)
+    assert "422" in str(exc.value)
+    await remote.close()
+
+
+async def test_service_client_is_created_once_under_concurrency(remote):
+    async def slow_key():
+        await asyncio.sleep(0.01)
+        return "fake-service-key"
+
+    remote._load_service_api_key = slow_key
+    session = remote._remote_session()
+    clients = await asyncio.gather(*(session._svc() for _ in range(5)))
+    assert len({id(c) for c in clients}) == 1
+    await session.aclose()
+
+
+@respx.mock
+async def test_recover_uses_the_current_client_when_already_refreshed(remote):
+    respx.get(TOKEN_URL).mock(return_value=httpx.Response(200, json=_token("tok-1")))
+    respx.get(QUOTES_URL).mock(return_value=httpx.Response(200, json=QUOTE_BODY))
+    await remote.get_last_price("AAPL")
+    session = remote._remote
+    stale = session.token
+    session._install(AccessToken(
+        access_token="tok-2",
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+        app_key="fake-app-key",
+        expires_at_raw="2099-01-01T00:00:00Z",
+    ))
+    refreshed = await session.recover(stale)
+    assert refreshed is session._client
+    assert refreshed._state[1].access_token == "tok-2"
+    await remote.close()

@@ -1085,7 +1085,8 @@ async def _get_schwab_connection_config() -> dict[str, Any]:
         "rate_limit_max_wait_seconds", settings.SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS
     )
     cc.setdefault("token_source", settings.SCHWAB_TOKEN_SOURCE)
-    cc.setdefault("token_service_url", settings.SCHWAB_TOKEN_SERVICE_URL)
+    # Same rule as the provider: an empty stored URL falls back to the environment.
+    cc["token_service_url"] = cc.get("token_service_url") or settings.SCHWAB_TOKEN_SERVICE_URL
     return cc
 
 
@@ -1131,6 +1132,8 @@ async def update_schwab_config(
     cc = dict(existing.connection_config or {})
     updates = payload.model_dump(exclude_unset=True, exclude_none=True)
     cc.update(updates)
+    if not cc.get("token_service_url"):
+        cc.pop("token_service_url", None)  # empty means "not set": use the environment
     saved = await repo.save("schwab", {"connection_config": cc})
     await registry.reload_from_config(repo)
     return {"connection_config": saved.connection_config}
@@ -1367,6 +1370,8 @@ async def _remote_schwab_status() -> dict[str, Any]:
         return {"status": "not_configured", "paused": paused, "token_configured": False}
 
     from app.providers.schwab_token_client import (
+        AppNotAllowed,
+        InvalidServiceKey,
         SchwabTokenServiceClient,
         TokenServiceError,
     )
@@ -1379,6 +1384,10 @@ async def _remote_schwab_status() -> dict[str, Any]:
             timeout=settings.SCHWAB_TOKEN_SERVICE_TIMEOUT_SECONDS,
         ) as client:
             service = await client.status()
+    except InvalidServiceKey:
+        return {"status": "invalid_key", "paused": paused, "token_configured": False}
+    except AppNotAllowed:
+        return {"status": "app_not_allowed", "paused": paused, "token_configured": False}
     except TokenServiceError:
         return {
             "status": "unreachable",

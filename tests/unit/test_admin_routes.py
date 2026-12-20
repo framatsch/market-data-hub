@@ -987,3 +987,60 @@ def test_remote_status_without_url_or_key_makes_no_call(client, schwab_not_pause
 def test_local_status_reports_local_source(client, schwab_not_paused) -> None:
     _save_schwab_token(_aged_token(timedelta(days=1)))
     assert client.get("/api/admin/schwab/auth/status").json()["token_source"] == "local"
+
+
+def test_empty_stored_url_falls_back_to_environment(client, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "SCHWAB_TOKEN_SERVICE_URL", "https://env.example.test")
+    _switch_to_remote(client, url="https://db.example.test")
+    cc = client.get("/api/admin/schwab/config").json()["connection_config"]
+    assert cc["token_service_url"] == "https://db.example.test"
+    # An empty value clears the stored URL: the environment applies again.
+    assert client.put("/api/admin/schwab/config", json={"token_service_url": ""}).status_code == 200
+    cc = client.get("/api/admin/schwab/config").json()["connection_config"]
+    assert cc["token_service_url"] == "https://env.example.test"
+
+
+@respx.mock
+def test_remote_status_uses_environment_url_when_stored_one_is_empty(
+    client, monkeypatch, schwab_not_paused
+) -> None:
+    monkeypatch.setattr(settings, "SCHWAB_TOKEN_SERVICE_URL", "https://env.example.test")
+    client.put("/api/admin/schwab/config", json={"token_source": "remote", "token_service_url": ""})
+    _service_key(client)
+    route = respx.get("https://env.example.test/v1/schwab/apps/default/status").mock(
+        return_value=httpx.Response(200, json={"state": "connected"})
+    )
+    assert client.get("/api/admin/schwab/auth/status").json()["status"] == "active"
+    assert route.called
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (httpx.Response(401, json={"code": "INVALID_SERVICE_KEY"}), "invalid_key"),
+        (httpx.Response(403, json={"code": "APP_NOT_ALLOWED"}), "app_not_allowed"),
+        (httpx.Response(403, json={"code": "SERVICE_KEY_DISABLED"}), "invalid_key"),
+        (httpx.Response(503, json={"code": "UPSTREAM_UNAVAILABLE"}), "unreachable"),
+    ],
+)
+@respx.mock
+def test_remote_status_distinguishes_key_problems(client, schwab_not_paused, answer, expected) -> None:
+    _switch_to_remote(client)
+    _service_key(client)
+    respx.get(f"{_SERVICE}/v1/schwab/apps/default/status").mock(return_value=answer)
+    body = client.get("/api/admin/schwab/auth/status").json()
+    assert body["status"] == expected
+    assert body["token_source"] == "remote"
+
+
+def test_saving_service_key_in_local_mode_keeps_local_provider_state(client, monkeypatch) -> None:
+    from app.api.routes_admin import registry
+
+    provider = SchwabProvider()
+    provider._paused = True
+    sentinel = object()
+    provider._client = sentinel
+    monkeypatch.setitem(registry._providers, "schwab", provider)
+    _service_key(client)
+    assert provider._paused is True
+    assert provider._client is sentinel

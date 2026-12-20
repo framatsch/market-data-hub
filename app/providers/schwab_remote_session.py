@@ -62,6 +62,11 @@ _APP_SECRET_PLACEHOLDER = "unused-no-refresh"
 # After a transient service failure with a still-valid cached token, do not hammer
 # the service on every request.
 TRANSIENT_BACKOFF_SECONDS = 10.0
+# A replaced schwab-py client may still serve requests in flight; close it later.
+CLIENT_CLOSE_GRACE_SECONDS = 120.0
+# Wait applied after a 429 that carries no usable Retry-After.
+DEFAULT_RATE_LIMIT_WAIT_SECONDS = 10.0
+MAX_RATE_LIMIT_WAIT_SECONDS = 300.0
 _HTTP_UNAUTHORIZED = 401
 
 REAUTH_MESSAGE = "Schwab re-authorization required at the token service"
@@ -133,8 +138,8 @@ class RemoteSchwabClient:
             if getattr(response, "status_code", None) != _HTTP_UNAUTHORIZED:
                 return response
         # Schwab (or authlib) rejected the token: one forced refresh, one retry.
-        await self._session.recover(used_token)
-        new_inner, _ = self._state
+        refreshed = await self._session.recover(used_token)
+        new_inner, _ = refreshed._state
         try:
             return await getattr(new_inner, name)(*args, **kwargs)
         except InvalidTokenError as exc:
@@ -175,6 +180,9 @@ class RemoteTokenSession:
         self._client: RemoteSchwabClient | None = None
         self._probe_task: asyncio.Task[None] | None = None
         self._backoff_until = 0.0
+        self._backoff_error: tuple[str, dict[str, Any]] | None = None
+        self._refresh_blocked_until = 0.0
+        self._retired: dict[asyncio.Task[None], Any] = {}
         self.last_refresh_at: datetime | None = None
 
     # -- state ----------------------------------------------------------------
@@ -208,6 +216,8 @@ class RemoteTokenSession:
                 details={"setting": "SCHWAB_TOKEN_SERVICE_URL"},
             )
         api_key = await self._api_key_loader()
+        if self._service is not None:  # another task created it while we awaited
+            return self._service
         if not api_key:
             raise ProviderConnectionError(
                 "Schwab token service API key is not configured. Store the "
@@ -229,19 +239,42 @@ class RemoteTokenSession:
         client = self._client
         self.drop_token()
         if client is not None:
-            inner = client._state[0]
-            close = getattr(inner, "close_async_session", None) or getattr(
-                inner, "close", None
-            )
-            if close is not None:
-                try:
-                    result = close()
-                    if inspect.isawaitable(result):
-                        await result
-                except Exception:
-                    logger.debug("Closing the Schwab client failed", exc_info=True)
+            await self._close_inner(client._state[0])
+        for task, inner in list(self._retired.items()):
+            task.cancel()
+            await self._close_inner(inner)
+        self._retired.clear()
         if service is not None:
             await service.aclose()
+
+    @staticmethod
+    async def _close_inner(inner: Any) -> None:
+        close = getattr(inner, "close_async_session", None) or getattr(
+            inner, "close", None
+        )
+        if close is None:
+            return
+        try:
+            result = close()
+            if inspect.isawaitable(result):
+                await result
+        except Exception:
+            logger.debug("Closing the Schwab client failed", exc_info=True)
+
+    def _retire(self, inner: Any) -> None:
+        """Close a replaced client after a grace period (requests may still use it)."""
+
+        async def _later() -> None:
+            await asyncio.sleep(CLIENT_CLOSE_GRACE_SECONDS)
+            await self._close_inner(inner)
+
+        task = asyncio.create_task(_later())
+        self._retired[task] = inner
+
+        def _done(finished: asyncio.Task[None]) -> None:
+            self._retired.pop(finished, None)
+
+        task.add_done_callback(_done)
 
     # -- token handling ---------------------------------------------------------
 
@@ -273,7 +306,11 @@ class RemoteTokenSession:
         if self._client is None:
             self._client = RemoteSchwabClient(self, inner, token)
         else:
+            old_inner = self._client._state[0]
             self._client.swap(inner, token)
+            self._retire(old_inner)
+        self._backoff_until = 0.0
+        self._backoff_error = None
         return self._client
 
     async def get_client(self) -> RemoteSchwabClient:
@@ -284,15 +321,23 @@ class RemoteTokenSession:
             client = self._client
             if client is not None and not self._due():
                 return client
-            if client is not None and time.monotonic() < self._backoff_until and self._usable():
-                return client
+            if time.monotonic() < self._backoff_until:
+                if client is not None and self._usable():
+                    return client
+                if self._backoff_error is not None:
+                    message, details = self._backoff_error
+                    raise ProviderConnectionError(message, details=dict(details))
             try:
                 token = await (await self._svc()).fetch_access_token()
             except TokenServiceError as exc:
                 cached = self._cached_after_failure(exc)
                 if cached is not None:
                     return cached
-                raise self._to_provider_error(exc) from None
+                error = self._to_provider_error(exc)
+                if not isinstance(exc, ReauthRequired):
+                    self._backoff_until = time.monotonic() + TRANSIENT_BACKOFF_SECONDS
+                    self._backoff_error = (error.message, dict(error.details))
+                raise error from None
             SCHWAB_TOKEN_FETCH.labels("ok").inc()
             return self._install(token)
 
@@ -301,22 +346,40 @@ class RemoteTokenSession:
         if isinstance(exc, TokenServiceUnavailable) and self._usable() and self._client:
             self._count(exc)
             self._backoff_until = time.monotonic() + TRANSIENT_BACKOFF_SECONDS
+            self._backoff_error = None
             logger.warning("Token service unavailable; using the cached Schwab token")
             return self._client
         return None
 
-    async def recover(self, rejected: AccessToken) -> None:
-        """Forced refresh after Schwab rejected ``rejected`` (single-flight)."""
+    async def recover(self, rejected: AccessToken) -> RemoteSchwabClient:
+        """Forced refresh after Schwab rejected ``rejected`` (single-flight).
+
+        Returns the client to use for the retry.
+        """
         async with self._lock:
             current = self._token
             if current is not None and current.expires_at_raw != rejected.expires_at_raw:
-                return  # another request already refreshed
+                # Another request already refreshed: use the current client.
+                if self._client is not None:
+                    return self._client
+            if time.monotonic() < self._refresh_blocked_until:
+                raise ProviderConnectionError(
+                    "Token service rate-limited the Schwab token refresh; "
+                    "no new refresh is attempted yet.",
+                    details={"retry_after": round(self._refresh_blocked_until - time.monotonic(), 1)},
+                )
             try:
                 token = await (await self._svc()).force_refresh(rejected)
+            except RefreshRateLimited as exc:
+                wait = exc.retry_after if exc.retry_after is not None else DEFAULT_RATE_LIMIT_WAIT_SECONDS
+                self._refresh_blocked_until = time.monotonic() + min(
+                    max(wait, 0.0), MAX_RATE_LIMIT_WAIT_SECONDS
+                )
+                raise self._to_provider_error(exc) from None
             except TokenServiceError as exc:
                 raise self._to_provider_error(exc) from None
             SCHWAB_TOKEN_FETCH.labels("refresh_ok").inc()
-            self._install(token)
+            return self._install(token)
 
     # -- errors -----------------------------------------------------------------
 
@@ -360,9 +423,17 @@ class RemoteTokenSession:
                 "Token service rate-limited the Schwab token refresh.",
                 details={"retry_after": exc.retry_after},
             )
+        if isinstance(exc, TokenServiceUnavailable):
+            return ProviderConnectionError(
+                "Schwab token service is unavailable and no valid token is cached.",
+                details={"status_code": exc.status_code},
+            )
+        logger.error(
+            "Unexpected token service answer (HTTP %s, %s)", exc.status_code, exc.code
+        )
         return ProviderConnectionError(
-            "Schwab token service is unavailable and no valid token is cached.",
-            details={"status_code": exc.status_code},
+            f"Token service rejected the request (HTTP {exc.status_code}).",
+            details={"status_code": exc.status_code, "code": exc.code},
         )
 
     # -- status probe -----------------------------------------------------------
