@@ -35,6 +35,7 @@ from app.providers.base import (
 )
 from app.providers.ibkr_web import IbkrWebProvider
 from app.providers.registry import registry
+from app.providers.schwab import token_creation_time
 from app.store import engine as store_engine
 from app.store import repository as store_repository
 from app.utils.errors import AppError
@@ -1300,14 +1301,25 @@ async def get_schwab_auth_status(_principal: PrincipalDep) -> dict[str, Any]:
             "expires_at": None,
             "days_remaining": 0,
         }
-    expires_at = datetime.now(UTC) + timedelta(days=_SCHWAB_TOKEN_LIFETIME_DAYS)
+    creation = token_creation_time(token_json)
+    if creation is None:
+        return {
+            "status": "active",
+            "paused": False,
+            "token_configured": True,
+            "storage": storage,
+            "expires_at": None,
+        }
+    expires_at = creation + timedelta(days=_SCHWAB_TOKEN_LIFETIME_DAYS)
+    remaining = expires_at - datetime.now(UTC)
+    expired = remaining <= timedelta(0)
     return {
-        "status": "active",
+        "status": "expired" if expired else "active",
         "paused": False,
         "token_configured": True,
         "storage": storage,
         "expires_at": expires_at.isoformat(),
-        "days_remaining": _SCHWAB_TOKEN_LIFETIME_DAYS,
+        "days_remaining": 0 if expired else remaining.days,
     }
 
 

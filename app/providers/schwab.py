@@ -26,6 +26,7 @@ Authentication model:
 """
 
 import asyncio
+import json
 import logging
 import math
 import os
@@ -73,6 +74,37 @@ except ImportError:  # pragma: no cover
 logger = logging.getLogger(__name__)
 
 _HTTP_OK = 200
+# One liquid symbol for the token validity check (Market Data product only).
+_CONNECTION_TEST_SYMBOL = "AAPL"
+# A Schwab refresh token expires this many days after it was created.
+SCHWAB_TOKEN_LIFETIME_DAYS = 7
+
+
+def token_creation_time(token_json: str) -> datetime | None:
+    """Return the creation time of a stored Schwab token, or None if unknown.
+
+    Reads the top-level ``creation_timestamp`` and falls back to the nested
+    ``token`` entry. Malformed input yields None.
+    """
+    try:
+        data = json.loads(token_json)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    candidates = [data.get("creation_timestamp")]
+    nested = data.get("token")
+    if isinstance(nested, dict):
+        candidates.append(nested.get("creation_timestamp"))
+    for value in candidates:
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            continue
+        try:
+            return datetime.fromtimestamp(value, tz=UTC)
+        except (OverflowError, OSError, ValueError):
+            continue
+    return None
+
 _HTTP_RATE_LIMITED = 429
 _HTTP_UNAUTHORIZED = 401
 _HTTP_FORBIDDEN = 403
@@ -307,14 +339,9 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         token_json = await self._load_repository_credential("token_json")
         if token_json is not None:
             try:
-                import json
-
-                token_data = json.loads(token_json)
-                token_item = token_data.get("token", token_data)
-                creation_ts = token_item.get("creation_timestamp")
-                if creation_ts:
-                    creation = datetime.fromtimestamp(creation_ts, tz=UTC)
-                    days_remaining = 7 - (datetime.now(UTC) - creation).days
+                creation = token_creation_time(token_json)
+                if creation is not None:
+                    days_remaining = SCHWAB_TOKEN_LIFETIME_DAYS - (datetime.now(UTC) - creation).days
                     if days_remaining <= 3:
                         logger.warning(
                             "Schwab token is near expiry",
@@ -853,13 +880,13 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
     # ------------------------------------------------------------------
 
     async def test_connection(self) -> dict[str, Any]:
-        """Validate Schwab OAuth token with a lightweight account request."""
+        """Validate Schwab OAuth token with a lightweight Market Data request."""
         try:
             await self._check_rate_limit()
             client = await self._get_client()
             UPSTREAM_REQUESTS.labels("schwab").inc()
             response = await asyncio.wait_for(
-                client.get_accounts(),
+                client.get_quotes([_CONNECTION_TEST_SYMBOL]),
                 timeout=self.timeout_seconds,
             )
 
@@ -868,7 +895,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
                     "status_code": 200,
                     "success": True,
                     "message": "Schwab OAuth token valid",
-                    "details": {"endpoint": "get_accounts"},
+                    "details": {"endpoint": "get_quotes"},
                 }
 
             if response.status_code in (_HTTP_UNAUTHORIZED, _HTTP_FORBIDDEN):

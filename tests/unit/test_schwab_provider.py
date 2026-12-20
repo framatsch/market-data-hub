@@ -14,6 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import asyncio
 import json
 import os
 from datetime import UTC, date, datetime
@@ -499,7 +500,7 @@ async def test_get_last_price_403_clears_client_and_raises_connection_error(prov
 @pytest.mark.asyncio
 async def test_test_connection_success(provider: SchwabProvider):
     client = Mock()
-    client.get_accounts = AsyncMock(return_value=_Response(200, {}))
+    client.get_quotes = AsyncMock(return_value=_Response(200, {}))
     provider._get_client = AsyncMock(return_value=client)
 
     result = await provider.test_connection()
@@ -507,12 +508,14 @@ async def test_test_connection_success(provider: SchwabProvider):
     assert result["status_code"] == 200
     assert result["success"] is True
     assert result["message"] == "Schwab OAuth token valid"
+    client.get_quotes.assert_awaited_once()
+    assert not client.get_accounts.called  # Market Data product only
 
 
 @pytest.mark.asyncio
 async def test_test_connection_auth_failure(provider: SchwabProvider):
     client = Mock()
-    client.get_accounts = AsyncMock(return_value=_Response(401, {}))
+    client.get_quotes = AsyncMock(return_value=_Response(401, {}))
     provider._get_client = AsyncMock(return_value=client)
 
     result = await provider.test_connection()
@@ -520,6 +523,24 @@ async def test_test_connection_auth_failure(provider: SchwabProvider):
     assert result["status_code"] == 401
     assert result["success"] is False
     assert result["message"] == "Schwab OAuth token expired or invalid"
+
+
+@pytest.mark.asyncio
+async def test_test_connection_timeout(provider: SchwabProvider):
+    async def _slow(*args, **kwargs):
+        await asyncio.sleep(1)
+
+    provider.timeout_seconds = 0.01
+    client = Mock()
+    client.get_quotes = _slow
+    provider._get_client = AsyncMock(return_value=client)
+
+    result = await provider.test_connection()
+
+    assert result["status_code"] == 503
+    assert result["success"] is False
+    assert result["message"] == "Schwab service unavailable"
+    assert result["details"]["reason"] == "timeout"
 
 
 @pytest.mark.asyncio
