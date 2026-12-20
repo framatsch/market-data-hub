@@ -110,7 +110,7 @@ On `REAUTH_REQUIRED` the provider sets `_paused = True` and records `paused_reas
 
 ### D7 Status endpoint reports the real remaining lifetime
 
-`GET /api/admin/schwab/auth/status` adds `token_source`. In remote mode it reports `status` from the token service (`active` | `expired` | `not_configured` | `unreachable`), `expires_at` = the refresh-token expiry, `access_token_expires_at`, and `days_remaining` computed from `refresh_token_expires_at`.
+`GET /api/admin/schwab/auth/status` adds `token_source`. In remote mode it reports `status` from the token service (`active` | `expired` | `not_configured` | `unreachable` | `invalid_key` | `app_not_allowed`), `expires_at` = the refresh-token expiry, `access_token_expires_at`, and `days_remaining` computed from `refresh_token_expires_at`.
 
 **Observation, local mode, out of scope:** today the endpoint always reports `now + 7 days` and `days_remaining = 7` while a token exists. It does not read `creation_timestamp`, so the UI never warns before expiry. A second local-mode defect: `test_connection` calls `get_accounts`, which belongs to the Accounts and Trading product and is expected to fail for an app that only has Market Data (not yet verified against Schwab). Decided 2026-12-20: both are fixed in a separate small bugfix change that ships before this one, because local mode stays permanently and the fix does not depend on the token service.
 

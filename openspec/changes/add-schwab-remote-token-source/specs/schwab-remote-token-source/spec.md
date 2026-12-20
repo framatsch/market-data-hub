@@ -35,6 +35,10 @@ In remote mode the provider SHALL read the token service base URL from `connecti
 - **WHEN** both a stored `token_service_api_key` and `SCHWAB_TOKEN_SERVICE_API_KEY` are present
 - **THEN** the provider SHALL use the stored key
 
+#### Scenario: Empty stored URL
+- **WHEN** the stored `token_service_url` is empty
+- **THEN** the provider, the admin status and the admin UI SHALL all use `SCHWAB_TOKEN_SERVICE_URL`
+
 #### Scenario: Missing API key
 - **WHEN** remote mode is selected and neither a stored `token_service_api_key` nor `SCHWAB_TOKEN_SERVICE_API_KEY` is present
 - **THEN** Schwab requests SHALL fail with `ProviderConnectionError` naming the missing setting, without calling the token service
@@ -44,7 +48,7 @@ In remote mode the provider SHALL read the token service base URL from `connecti
 - **THEN** the configuration SHALL be rejected with a validation error
 
 #### Scenario: Cluster-internal HTTP allowed
-- **WHEN** `token_service_url` is `http://schwab-token-service.auth.svc.cluster.local:8000`
+- **WHEN** `token_service_url` is `http://token-service.example.svc.cluster.local:8000`
 - **THEN** the configuration SHALL be accepted
 
 ### Requirement: Access token retrieval from the token service
@@ -93,6 +97,7 @@ When Schwab answers HTTP 401 to a request made with a token from the token servi
 #### Scenario: Forced refresh rate-limited
 - **WHEN** the token service answers the forced refresh with 429 `REFRESH_RATE_LIMITED`
 - **THEN** the provider SHALL raise `ProviderConnectionError` without retrying the Schwab request
+- **THEN** no further forced refresh SHALL be sent before the `Retry-After` period has passed
 
 ### Requirement: Remote re-authorization state
 When the token service answers with 503 and `code = REAUTH_REQUIRED`, the provider SHALL enter the paused state with reason `reauth_required_remote`. While paused, Schwab requests SHALL fail fast with a `ProviderConnectionError` that tells the operator to re-authorize at the token service. The provider SHALL poll `GET {token_service_url}/v1/schwab/apps/{app_id}/status` every `SCHWAB_TOKEN_SERVICE_PROBE_SECONDS` (default 60). It SHALL leave the paused state by itself when the reported state is `connected`. In remote mode the provider SHALL NOT fire the Schwab alert webhook.
@@ -120,6 +125,10 @@ Connection errors, timeouts (`SCHWAB_TOKEN_SERVICE_TIMEOUT_SECONDS`, default 5),
 - **WHEN** the token service is unreachable and no unexpired token is cached
 - **THEN** the request SHALL fail with `ProviderConnectionError` and the provider SHALL NOT be paused
 
+#### Scenario: Parallel requests during an outage
+- **WHEN** the token service fails transiently and several requests arrive without a usable cached token
+- **THEN** only one request SHALL reach the token service, and the others SHALL fail at once with the same error for a short back-off period
+
 #### Scenario: Key not bound to the requested app
 - **WHEN** the token service answers 403 `APP_NOT_ALLOWED`
 - **THEN** the request SHALL fail with `ProviderConnectionError` naming the app identifier, without retry, and the provider SHALL NOT be paused
@@ -136,11 +145,15 @@ In remote mode the endpoints `GET /api/admin/schwab/auth/url`, `GET /api/admin/s
 - **THEN** the provider SHALL operate with the local token without a new OAuth login
 
 ### Requirement: Schwab auth status reports the token source
-`GET /api/admin/schwab/auth/status` SHALL include `token_source`. In remote mode it SHALL report `status` as `active`, `expired`, `not_configured` or `unreachable`, derived from `GET /v1/schwab/apps/{app_id}/status`. It SHALL report `expires_at` and `days_remaining` from the refresh token's `refresh_token_expires_at`, and `access_token_expires_at` from the cached token. The response SHALL NOT include token values or the service API key.
+`GET /api/admin/schwab/auth/status` SHALL include `token_source`. In remote mode it SHALL report `status` as `active`, `expired`, `not_configured`, `unreachable`, `invalid_key` (token service rejected the API key) or `app_not_allowed` (key not bound to the app), derived from `GET /v1/schwab/apps/{app_id}/status`. It SHALL report `expires_at` and `days_remaining` from the refresh token's `refresh_token_expires_at`, and `access_token_expires_at` from the cached token. The response SHALL NOT include token values or the service API key.
 
 #### Scenario: Remote and connected
 - **WHEN** the token service reports `connected` with `refresh_token_expires_at` 3 days ahead
 - **THEN** the status SHALL be `active`, `token_source` `remote` and `days_remaining` `3`
+
+#### Scenario: API key rejected by the token service
+- **WHEN** the status request is answered with 401 or 403 `SERVICE_KEY_DISABLED`
+- **THEN** the status SHALL be `invalid_key`, and for 403 `APP_NOT_ALLOWED` it SHALL be `app_not_allowed`
 
 #### Scenario: Token service unreachable
 - **WHEN** the status probe cannot reach the token service
