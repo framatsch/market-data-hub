@@ -680,8 +680,24 @@ def _save_schwab_token(token: dict) -> None:
     )
 
 
+_NOW = datetime(2026, 12, 20, 12, 0, 0, tzinfo=UTC)
+
+
+class _FrozenDatetime(datetime):
+    @classmethod
+    def now(cls, tz=None):  # type: ignore[override]
+        return _NOW.astimezone(tz) if tz else _NOW.replace(tzinfo=None)
+
+
+@pytest.fixture
+def frozen_now(monkeypatch):
+    monkeypatch.setattr("app.api.routes_admin.datetime", _FrozenDatetime)
+    monkeypatch.setattr("app.providers.schwab.datetime", _FrozenDatetime)
+    return _NOW
+
+
 def _aged_token(age: timedelta, *, nested: bool = False) -> dict:
-    created = (datetime.now(UTC) - age).timestamp()
+    created = (_NOW - age).timestamp()
     if nested:
         return {"token": {"access_token": "t", "creation_timestamp": created}}
     return {"creation_timestamp": created, "token": {"access_token": "t"}}
@@ -694,50 +710,62 @@ def schwab_not_paused(monkeypatch):
     )
 
 
-def test_schwab_status_fresh_token_has_seven_days(client, schwab_not_paused) -> None:
-    _save_schwab_token(_aged_token(timedelta(minutes=1)))
+def test_schwab_status_fresh_token_has_seven_days(client, schwab_not_paused, frozen_now) -> None:
+    _save_schwab_token(_aged_token(timedelta(0)))
     body = client.get("/api/admin/schwab/auth/status").json()
     assert body["status"] == "active"
-    assert body["days_remaining"] == 6  # 6 d 23 h 59 m left: whole days
+    assert body["days_remaining"] == 7
     assert body["paused"] is False
 
 
-def test_schwab_status_two_days_old_token(client, schwab_not_paused) -> None:
-    created = datetime.now(UTC) - timedelta(days=2)
+def test_schwab_status_two_days_old_token(client, schwab_not_paused, frozen_now) -> None:
+    created = frozen_now - timedelta(days=2)
     _save_schwab_token({"creation_timestamp": created.timestamp()})
     body = client.get("/api/admin/schwab/auth/status").json()
     assert body["status"] == "active"
-    assert body["days_remaining"] == 4  # 4 d 23 h 59 m left
+    assert body["days_remaining"] == 5
     assert body["expires_at"] == (created + timedelta(days=7)).isoformat()
 
 
-def test_schwab_status_five_days_old_token(client, schwab_not_paused) -> None:
+def test_schwab_status_five_days_old_token(client, schwab_not_paused, frozen_now) -> None:
     _save_schwab_token(_aged_token(timedelta(days=5)))
     body = client.get("/api/admin/schwab/auth/status").json()
     assert body["status"] == "active"
-    assert body["days_remaining"] == 1
+    assert body["days_remaining"] == 2
 
 
-def test_schwab_status_close_to_expiry_is_zero_days(client, schwab_not_paused) -> None:
+def test_schwab_status_partial_days_round_down(client, schwab_not_paused, frozen_now) -> None:
+    _save_schwab_token(_aged_token(timedelta(days=2, minutes=1)))
+    assert client.get("/api/admin/schwab/auth/status").json()["days_remaining"] == 4
+
+
+def test_schwab_status_close_to_expiry_is_zero_days(client, schwab_not_paused, frozen_now) -> None:
     _save_schwab_token(_aged_token(timedelta(days=6, hours=2)))
     body = client.get("/api/admin/schwab/auth/status").json()
     assert body["status"] == "active"
     assert body["days_remaining"] == 0
 
 
-def test_schwab_status_eight_days_old_token_is_expired(client, schwab_not_paused) -> None:
+def test_schwab_status_exactly_at_expiry_is_expired(client, schwab_not_paused, frozen_now) -> None:
+    _save_schwab_token(_aged_token(timedelta(days=7)))
+    body = client.get("/api/admin/schwab/auth/status").json()
+    assert body["status"] == "expired"
+    assert body["days_remaining"] == 0
+
+
+def test_schwab_status_eight_days_old_token_is_expired(client, schwab_not_paused, frozen_now) -> None:
     _save_schwab_token(_aged_token(timedelta(days=8)))
     body = client.get("/api/admin/schwab/auth/status").json()
     assert body["status"] == "expired"
     assert body["days_remaining"] == 0
-    assert datetime.fromisoformat(body["expires_at"]) < datetime.now(UTC)
+    assert datetime.fromisoformat(body["expires_at"]) < frozen_now
 
 
-def test_schwab_status_nested_creation_timestamp(client, schwab_not_paused) -> None:
+def test_schwab_status_nested_creation_timestamp(client, schwab_not_paused, frozen_now) -> None:
     _save_schwab_token(_aged_token(timedelta(days=5), nested=True))
     body = client.get("/api/admin/schwab/auth/status").json()
     assert body["status"] == "active"
-    assert body["days_remaining"] == 1
+    assert body["days_remaining"] == 2
 
 
 def test_schwab_status_without_creation_time(client, schwab_not_paused) -> None:
@@ -1044,3 +1072,63 @@ def test_saving_service_key_in_local_mode_keeps_local_provider_state(client, mon
     _service_key(client)
     assert provider._paused is True
     assert provider._client is sentinel
+
+
+def test_post_keys_for_service_key_resets_the_provider(client, monkeypatch) -> None:
+    from app.api.routes_admin import registry
+
+    provider = SchwabProvider()
+    provider.token_source = "remote"
+    provider._client = object()
+    monkeypatch.setitem(registry._providers, "schwab", provider)
+    response = client.post(
+        "/api/admin/keys",
+        json={"provider_name": "schwab", "credential_name": "token_service_api_key", "value": "fake-key"},
+    )
+    assert response.status_code == 200
+    assert provider._client is None
+
+
+def test_blank_token_service_url_is_not_stored(client, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "SCHWAB_TOKEN_SERVICE_URL", "https://env.example.test")
+    response = client.put(
+        "/api/admin/providers/schwab/config",
+        json={"connection_config": {"token_source": "remote", "token_service_url": "   "}},
+    )
+    assert response.status_code == 200
+    cc = client.get("/api/admin/schwab/config").json()["connection_config"]
+    assert cc["token_service_url"] == "https://env.example.test"
+
+
+def test_token_service_url_is_stored_trimmed(client) -> None:
+    response = client.put(
+        "/api/admin/providers/schwab/config",
+        json={"connection_config": {"token_service_url": "  https://tokens.example.test  "}},
+    )
+    assert response.status_code == 200
+    cc = client.get("/api/admin/schwab/config").json()["connection_config"]
+    assert cc["token_service_url"] == "https://tokens.example.test"
+
+
+@respx.mock
+def test_remote_status_reports_access_token_expiry(client, schwab_not_paused) -> None:
+    _switch_to_remote(client)
+    _service_key(client)
+    respx.get(f"{_SERVICE}/v1/schwab/apps/default/status").mock(
+        return_value=httpx.Response(200, json={"state": "connected"})
+    )
+    assert client.get("/api/admin/schwab/auth/status").json()["access_token_expires_at"] is None
+    from app.api.routes_admin import registry
+    from app.providers.schwab_token_client import AccessToken
+
+    expiry = datetime(2026, 12, 21, 10, 30, tzinfo=UTC)
+    provider = SchwabProvider()
+    provider._remote_session()._token = AccessToken(
+        access_token="fake", expires_at=expiry, app_key="k"
+    )
+    registry._providers["schwab"] = provider
+    try:
+        body = client.get("/api/admin/schwab/auth/status").json()
+    finally:
+        registry._providers.pop("schwab", None)
+    assert body["access_token_expires_at"] == expiry.isoformat()

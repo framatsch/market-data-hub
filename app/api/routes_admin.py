@@ -42,7 +42,7 @@ from app.providers.base import (
 )
 from app.providers.ibkr_web import IbkrWebProvider
 from app.providers.registry import registry
-from app.providers.schwab import token_creation_time
+from app.providers.schwab import token_creation_time, token_days_remaining
 from app.store import engine as store_engine
 from app.store import repository as store_repository
 from app.utils.errors import AppError
@@ -382,6 +382,7 @@ async def save_admin_key(
     metadata = await get_key_repository().save(
         payload.provider_name, payload.credential_name, payload.value
     )
+    await _after_credentials_saved(payload.provider_name, [payload.credential_name])
     return metadata.__dict__
 
 
@@ -434,6 +435,16 @@ async def reveal_admin_credential(
     }
 
 
+async def _after_credentials_saved(provider_name: str, names: list[str]) -> None:
+    """A changed token service key reloads the provider so it uses the new key."""
+    if provider_name == "schwab" and "token_service_api_key" in names:
+        await registry.reload_from_config(get_provider_config_repository())
+        schwab = registry.get_provider_instance("schwab")
+        reset = getattr(schwab, "reset_remote_state", None)
+        if reset is not None:
+            reset()
+
+
 @router.put("/credentials/{provider_name}")
 async def update_admin_credentials(
     provider_name: str,
@@ -449,13 +460,7 @@ async def update_admin_credentials(
         _validate_credential(provider_name, credential_name)
         await get_key_repository().save(provider_name, credential_name, value)
         updated.append(credential_name)
-    if provider_name == "schwab" and "token_service_api_key" in updated:
-        # The provider drops its cached client and token and uses the new key.
-        await registry.reload_from_config(get_provider_config_repository())
-        schwab = registry.get_provider_instance("schwab")
-        reset = getattr(schwab, "reset_remote_state", None)
-        if reset is not None:
-            reset()
+    await _after_credentials_saved(provider_name, updated)
     return {"updated": updated, "errors": []}
 
 
@@ -1086,7 +1091,9 @@ async def _get_schwab_connection_config() -> dict[str, Any]:
     )
     cc.setdefault("token_source", settings.SCHWAB_TOKEN_SOURCE)
     # Same rule as the provider: an empty stored URL falls back to the environment.
-    cc["token_service_url"] = cc.get("token_service_url") or settings.SCHWAB_TOKEN_SERVICE_URL
+    cc["token_service_url"] = (
+        str(cc.get("token_service_url") or "").strip() or settings.SCHWAB_TOKEN_SERVICE_URL
+    )
     return cc
 
 
@@ -1457,15 +1464,14 @@ async def _local_schwab_status() -> dict[str, Any]:
             "expires_at": None,
         }
     expires_at = creation + timedelta(days=_SCHWAB_TOKEN_LIFETIME_DAYS)
-    remaining = expires_at - datetime.now(UTC)
-    expired = remaining <= timedelta(0)
+    expired = expires_at <= datetime.now(UTC)
     return {
         "status": "expired" if expired else "active",
         "paused": False,
         "token_configured": True,
         "storage": storage,
         "expires_at": expires_at.isoformat(),
-        "days_remaining": 0 if expired else remaining.days,
+        "days_remaining": token_days_remaining(creation),
     }
 
 

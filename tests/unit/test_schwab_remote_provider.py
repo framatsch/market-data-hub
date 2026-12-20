@@ -892,3 +892,36 @@ async def test_remote_test_connection_missing_config_is_503(remote):
     remote.token_service_url = ""
     result = await remote.test_connection()
     assert result["status_code"] == 503
+
+
+async def test_switch_from_local_to_remote_stops_local_leftovers(tmp_path):
+    provider = SchwabProvider()
+    provider.token_source = "local"
+    token_file = tmp_path / "token.json"
+    token_file.write_text("{}")
+    provider._temp_token_path = str(token_file)
+    watcher = asyncio.create_task(asyncio.sleep(60))
+    provider._token_watcher_task = watcher
+    local_client = Mock()
+    local_client.close_async_session = AsyncMock()
+    provider._client = local_client
+
+    provider.configure(_runtime_config({"token_source": "remote", "token_service_url": SERVICE}))
+    await asyncio.sleep(0.01)
+
+    assert not token_file.exists()
+    assert watcher.cancelled() or watcher.cancelling()
+    local_client.close_async_session.assert_awaited_once()
+    assert provider._client is None
+    await provider._persist_token_if_changed()  # a no-op in remote mode
+    provider._start_token_watcher()
+    assert provider._token_watcher_task is None
+
+
+def test_token_days_remaining_is_shared_and_never_negative():
+    from app.providers.schwab import token_days_remaining
+
+    now = datetime(2026, 12, 20, tzinfo=UTC)
+    assert token_days_remaining(now, now) == 7
+    assert token_days_remaining(now - timedelta(days=3, hours=12), now) == 3
+    assert token_days_remaining(now - timedelta(days=9), now) == 0

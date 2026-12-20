@@ -156,6 +156,13 @@ class ProviderConfigRepository:
             values["provider_name"] = provider_name
             candidate = ProviderRuntimeConfig(**values)
         candidate = replace(candidate, updated_at=datetime.now(UTC).isoformat())
+        if provider_name == "schwab" and isinstance(candidate.connection_config, dict):
+            candidate = replace(
+                candidate,
+                connection_config=self._normalize_schwab_connection(
+                    candidate.connection_config
+                ),
+            )
         self._validate_config(candidate)
         if provider_name == "ibkrweb" and (
             candidate.enabled
@@ -341,6 +348,19 @@ class ProviderConfigRepository:
     def _validate_provider(self, provider_name: str) -> None:
         if provider_name not in KNOWN_PROVIDERS:
             raise ValueError(f"Unknown provider: {provider_name}")
+
+    @staticmethod
+    def _normalize_schwab_connection(connection_config: dict[str, Any]) -> dict[str, Any]:
+        """Store the token service URL trimmed, or not at all when it is blank."""
+        url = connection_config.get("token_service_url")
+        if not isinstance(url, str):
+            return connection_config
+        normalized = dict(connection_config)
+        if url.strip():
+            normalized["token_service_url"] = url.strip()
+        else:
+            normalized.pop("token_service_url")
+        return normalized
 
     @staticmethod
     def _validate_schwab_token_service(connection_config: dict[str, Any]) -> None:

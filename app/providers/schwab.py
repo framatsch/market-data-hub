@@ -33,8 +33,8 @@ import os
 import re
 import tempfile
 from datetime import UTC, date, datetime, timedelta
-from enum import Enum
 from decimal import Decimal, InvalidOperation
+from enum import Enum
 from pathlib import Path
 from typing import Any, Literal
 
@@ -126,6 +126,13 @@ _ENTITLEMENT_TOKENS = (
     "not permitted to access",
 )
 _CREDENTIAL_TOKENS = ("token", "expired", "refresh", "invalid_client", "unauthorized")
+
+
+def token_days_remaining(creation: datetime, now: datetime | None = None) -> int:
+    """Whole days left of a token created at ``creation`` (never negative)."""
+    expires_at = creation + timedelta(days=SCHWAB_TOKEN_LIFETIME_DAYS)
+    remaining = expires_at - (now or datetime.now(UTC))
+    return max(0, remaining.days)
 
 
 def _is_entitlement_body(body: str | None) -> bool:
@@ -266,7 +273,8 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
             "token_source", settings.SCHWAB_TOKEN_SOURCE
         )
         self.token_service_url = (
-            connection.get("token_service_url") or settings.SCHWAB_TOKEN_SERVICE_URL
+            str(connection.get("token_service_url") or "").strip()
+            or settings.SCHWAB_TOKEN_SERVICE_URL
         )
         if previous != (self.token_source, self.token_service_url):
             self._apply_token_config_change()
@@ -314,9 +322,36 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         Any pause (local or remote) belongs to the previous source and is cleared.
         """
         self._discard_remote_session()
-        self._client = None
+        # Whatever the previous source left behind: watcher, temp token file, client.
+        if self._token_watcher_task is not None:
+            self._token_watcher_task.cancel()
+            self._token_watcher_task = None
+        self._cleanup_temp_token_file()
+        old_client, self._client = self._client, None
+        if old_client is not None:
+            self._close_in_background(old_client)
         self._paused = False
         self._pause_reason = None
+
+    def _close_in_background(self, client: Any) -> None:
+        close = getattr(client, "close_async_session", None) or getattr(client, "close", None)
+        if close is None:
+            return
+
+        async def _close() -> None:
+            try:
+                result = close()
+                if asyncio.iscoroutine(result):
+                    await result
+            except Exception:
+                logger.debug("Closing the previous Schwab client failed", exc_info=True)
+
+        try:
+            task = asyncio.get_running_loop().create_task(_close())
+        except RuntimeError:
+            return
+        self._close_tasks.add(task)
+        task.add_done_callback(self._close_tasks.discard)
 
     def _on_remote_reauth_required(self, session: RemoteTokenSession) -> None:
         if session is not self._remote:
@@ -438,13 +473,13 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
             try:
                 creation = token_creation_time(token_json)
                 if creation is not None:
-                    days_remaining = SCHWAB_TOKEN_LIFETIME_DAYS - (datetime.now(UTC) - creation).days
+                    days_remaining = token_days_remaining(creation)
                     if days_remaining <= 3:
                         logger.warning(
                             "Schwab token is near expiry",
                             extra={
                                 "event": "schwab_token_expiry",
-                                "days_remaining": max(0, days_remaining),
+                                "days_remaining": days_remaining,
                             },
                         )
             except Exception:
@@ -474,6 +509,8 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
 
     async def _persist_token_if_changed(self) -> None:
         """Read the temp token file and persist to KeyRepository if it differs."""
+        if self.is_remote:
+            return
         if not hasattr(self, "_temp_token_path") or not self._temp_token_path:
             return
         try:
@@ -495,6 +532,8 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
 
     def _start_token_watcher(self) -> None:
         """Start a background task to watch for token refreshes."""
+        if self.is_remote:
+            return
         if self._token_watcher_task is not None and not self._token_watcher_task.done():
             return
 
