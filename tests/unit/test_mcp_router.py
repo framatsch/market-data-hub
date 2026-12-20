@@ -68,6 +68,16 @@ class TestDispatch:
         assert len(result["tools"]) == len(TOOL_REGISTRY)
 
     @pytest.mark.asyncio
+    async def test_no_tool_exposes_credentials_or_token_service_settings(self):
+        """The token service key is admin-only: MCP offers no credential access."""
+        result = await _dispatch("tools/list", {})
+        text = json.dumps(result).lower()
+        for forbidden in ("token_service", "api_key", "credential", "app_secret", "token_json"):
+            assert forbidden not in text
+        with pytest.raises(AppError):
+            await _dispatch("tools/call", {"name": "token_service_api_key", "arguments": {}})
+
+    @pytest.mark.asyncio
     async def test_tools_call_dispatches_to_handler(self):
         mock_handler = AsyncMock(return_value={"content": [{"type": "text", "text": "ok"}]})
         with patch.dict(TOOL_HANDLERS, {"mock_tool": mock_handler}):

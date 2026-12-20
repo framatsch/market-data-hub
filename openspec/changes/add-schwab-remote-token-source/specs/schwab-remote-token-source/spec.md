@@ -134,7 +134,7 @@ Connection errors, timeouts (`SCHWAB_TOKEN_SERVICE_TIMEOUT_SECONDS`, default 5),
 - **THEN** the request SHALL fail with `ProviderConnectionError` naming the app identifier, without retry, and the provider SHALL NOT be paused
 
 ### Requirement: Local OAuth endpoints disabled in remote mode
-In remote mode the endpoints `GET /api/admin/schwab/auth/url`, `GET /api/admin/schwab/callback`, `POST /api/admin/schwab/auth/callback`, `POST /api/admin/schwab/auth/token/manual` and the Schwab disconnect action SHALL respond with HTTP 409 and a Problem Details body whose `code` is `SCHWAB_TOKEN_SOURCE_REMOTE`. Stored local credentials SHALL be kept unchanged so that switching back to `local` remains possible.
+In remote mode the endpoints `GET /api/admin/schwab/auth/url`, `GET /api/admin/schwab/callback`, `POST /api/admin/schwab/auth/callback` and `POST /api/admin/schwab/auth/token/manual` SHALL respond with HTTP 409 and a Problem Details body whose `code` is `SCHWAB_TOKEN_SOURCE_REMOTE`. Stored local credentials SHALL be kept unchanged so that switching back to `local` remains possible.
 
 #### Scenario: Admin opens the OAuth URL in remote mode
 - **WHEN** `GET /api/admin/schwab/auth/url` is called while `token_source` is `remote`

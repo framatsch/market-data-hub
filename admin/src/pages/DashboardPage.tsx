@@ -29,7 +29,7 @@ import type { Provider, SchwabAuthStatus, CredentialMetadata } from '../types';
 import { ApiKeyAuthSection } from '../components/provider/ApiKeyAuthSection';
 import { IbkrConnectionSection } from '../components/provider/IbkrConnectionSection';
 import { IbkrWebConnectionSection } from '../components/provider/IbkrWebConnectionSection';
-import { SchwabOAuthSection } from '../components/provider/SchwabOAuthSection';
+import { SchwabAuthPanel } from '../components/provider/SchwabOAuthSection';
 import { ProviderConfigSection } from '../components/provider/ProviderConfigSection';
 import { ProviderSupport } from '../components/provider/ProviderSupport';
 
@@ -118,15 +118,7 @@ function AuthSection({ providerName }: { providerName: string }) {
     return <IbkrWebConnectionSection />;
   }
   if (providerName === 'schwab') {
-    return (
-      <>
-        <ApiKeyAuthSection
-          providerName="schwab"
-          visibleCredentials={['api_key', 'app_secret']}
-        />
-        <SchwabOAuthSection />
-      </>
-    );
+    return <SchwabAuthPanel />;
   }
   return <ApiKeyAuthSection providerName={providerName} />;
 }
@@ -480,9 +472,11 @@ export default function DashboardPage() {
           }
         >
           <AlertTitle>Schwab Authorization Required</AlertTitle>
-          {schwabStatus.status === 'expired'
-            ? 'Your Schwab API token has expired.'
-            : 'Schwab provider is paused due to authorization issues.'}
+          {schwabStatus.token_source === 'remote'
+            ? 'The Schwab login must be renewed at the token service.'
+            : schwabStatus.status === 'expired'
+              ? 'Your Schwab API token has expired.'
+              : 'Schwab provider is paused due to authorization issues.'}
         </Alert>
       )}
 

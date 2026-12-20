@@ -43,11 +43,13 @@ Errors use Problem Details (`application/problem+json`) with a `code`:
 | HTTP | `code` | Meaning for MDH |
 |---|---|---|
 | 401 | `INVALID_SERVICE_KEY` | Misconfiguration. Not retried. Logged as an error. |
-| 403 | `SERVICE_KEY_DISABLED` | Key revoked. Not retried. |
+| 403 | `SERVICE_KEY_DISABLED` | Key revoked. Not retried. Logged as an error. |
 | 403 | `APP_NOT_ALLOWED` | The key is valid but not bound to the requested `app_id`. Misconfiguration. Not retried. Logged as an error. |
 | 503 | `REAUTH_REQUIRED` | The refresh token is expired or revoked, so a human must log in at the token service. |
 | 503 | `UPSTREAM_UNAVAILABLE` | Schwab's token endpoint failed. Transient. |
+| 503 | `ENCRYPTION_UNAVAILABLE` | The token service cannot decrypt its stored data; the operator must act there. Treated like a transient outage. |
 | 429 | `REFRESH_RATE_LIMITED` | Forced refresh called too often. |
+| 422 | `VALIDATION_ERROR` | The forced-refresh body was rejected. A client defect. Not retried, logged as an error, does not pause the provider. |
 
 ## Goals / Non-Goals
 
@@ -106,7 +108,7 @@ On `REAUTH_REQUIRED` the provider sets `_paused = True` and records `paused_reas
 
 ### D6 Local OAuth endpoints are guarded in remote mode
 
-`GET /schwab/auth/url`, `GET /schwab/callback`, `POST /schwab/auth/callback`, `POST /schwab/auth/token/manual` and the disconnect action return `409` with `code = SCHWAB_TOKEN_SOURCE_REMOTE` and a hint naming the token service. Stored `token_json`/`app_secret` are not deleted when the source switches. That way switching back to `local` works as a fallback, but MDH does not read them in remote mode.
+`GET /schwab/auth/url`, `GET /schwab/callback`, `POST /schwab/auth/callback`, `POST /schwab/auth/token/manual` return `409` with `code = SCHWAB_TOKEN_SOURCE_REMOTE` and a hint naming the token service. Stored `token_json`/`app_secret` are not deleted when the source switches. That way switching back to `local` works as a fallback, but MDH does not read them in remote mode.
 
 ### D7 Status endpoint reports the real remaining lifetime
 
