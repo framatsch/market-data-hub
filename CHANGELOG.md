@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Schwab remote token source: `test_connection` now says which side failed. A Schwab 401/403 on a token the token service delivered returns "Schwab rejected the request (HTTP <code>) with the token from the token service: …" (Market Data API product not subscribed, or token revoked; check each API product with "Test connection" in the token service), with `source: "schwab"`, the effective `app_id` and `endpoint` in `details`. Token-service auth failures (API key invalid or disabled, app not allowed, re-authorization required) return "Token service: <reason>" with `source: "token_service"`. Both replace "Schwab OAuth token expired or invalid" in remote mode; status codes and local mode are unchanged.
+
 ## [1.18.0] - 2026-12-20
 
 ### Changed

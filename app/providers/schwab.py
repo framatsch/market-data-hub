@@ -86,6 +86,16 @@ _REMOTE_AUTH_REASONS = frozenset(
 )
 
 
+def _remote_schwab_rejected_message(status_code: int) -> str:
+    """Message for a Schwab 401/403 on a token the token service delivered."""
+    return (
+        f"Schwab rejected the request (HTTP {status_code}) with the token from the "
+        "token service: the Schwab app may not be subscribed to the Market Data API "
+        "product, or the token was revoked. Use 'Test connection' in the token "
+        "service to check each API product."
+    )
+
+
 def token_creation_time(token_json: str) -> datetime | None:
     """Return the creation time of a stored Schwab token, or None if unknown.
 
@@ -1053,8 +1063,22 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
                 }
 
             if response.status_code in (_HTTP_UNAUTHORIZED, _HTTP_FORBIDDEN):
-                if not self.is_remote:
-                    self._mark_paused()
+                if self.is_remote:
+                    # The token service delivered a token; Schwab refused the call.
+                    return {
+                        "status_code": 401,
+                        "success": False,
+                        "message": _remote_schwab_rejected_message(
+                            response.status_code
+                        ),
+                        "details": {
+                            "status_code": response.status_code,
+                            "source": "schwab",
+                            "app_id": self._remote_session().app_id,
+                            "endpoint": "get_quotes",
+                        },
+                    }
+                self._mark_paused()
                 return {
                     "status_code": 401,
                     "success": False,
@@ -1089,15 +1113,28 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
             if reason is not None:
                 # Remote mode: a structured cause beats the substring heuristic.
                 auth_failure = reason in _REMOTE_AUTH_REASONS
+                details: dict[str, Any] = {"error": error_message, "reason": reason}
+                if reason == "schwab_rejected":
+                    # Token came from the service, Schwab refused it even after a refresh.
+                    message = _remote_schwab_rejected_message(_HTTP_UNAUTHORIZED)
+                    details.update(
+                        {
+                            "status_code": _HTTP_UNAUTHORIZED,
+                            "source": "schwab",
+                            "app_id": self._remote_session().app_id,
+                            "endpoint": "get_quotes",
+                        }
+                    )
+                elif auth_failure:
+                    message = f"Token service: {error_message}"
+                    details["source"] = "token_service"
+                else:
+                    message = "Schwab service unavailable"
                 return {
                     "status_code": 401 if auth_failure else 503,
                     "success": False,
-                    "message": (
-                        "Schwab OAuth token expired or invalid"
-                        if auth_failure
-                        else "Schwab service unavailable"
-                    ),
-                    "details": {"error": error_message, "reason": reason},
+                    "message": message,
+                    "details": details,
                 }
             if any(
                 token in lowered

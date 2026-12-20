@@ -527,6 +527,28 @@ async def test_remote_test_connection_401_does_not_pause(remote):
     result = await remote.test_connection()
     assert result["status_code"] == 401
     assert remote.is_paused is False
+    assert result["message"].startswith(
+        "Schwab rejected the request (HTTP 401) with the token from the token service"
+    )
+    assert "Market Data API product" in result["message"]
+    assert "expired or invalid" not in result["message"]
+    assert result["details"]["source"] == "schwab"
+    assert result["details"]["endpoint"] == "get_quotes"
+    assert result["details"]["app_id"] == remote._remote_session().app_id
+    await remote.close()
+
+
+@respx.mock
+async def test_remote_test_connection_403_names_schwab_as_source(remote):
+    respx.get(TOKEN_URL).mock(return_value=httpx.Response(200, json=_token("tok-1")))
+    respx.get(QUOTES_URL).mock(return_value=httpx.Response(403, json={}))
+    result = await remote.test_connection()
+    assert result["status_code"] == 401
+    assert result["success"] is False
+    assert "(HTTP 403)" in result["message"]
+    assert result["details"]["status_code"] == 403
+    assert result["details"]["source"] == "schwab"
+    assert remote.is_paused is False
     await remote.close()
 
 
@@ -918,9 +940,12 @@ async def test_remote_test_connection_maps_service_failures(remote, answer, stat
     result = await remote.test_connection()
     assert result["status_code"] == status
     assert result["success"] is False
-    assert result["message"] == (
-        "Schwab service unavailable" if status == 503 else "Schwab OAuth token expired or invalid"
-    )
+    if status == 503:
+        assert result["message"] == "Schwab service unavailable"
+    else:
+        assert result["message"].startswith("Token service: ")
+        assert result["details"]["source"] == "token_service"
+        assert "expired or invalid" not in result["message"]
     await remote.close()
 
 
