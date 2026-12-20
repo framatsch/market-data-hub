@@ -682,3 +682,213 @@ async def test_recover_uses_the_current_client_when_already_refreshed(remote):
     assert refreshed is session._client
     assert refreshed._state[1].access_token == "tok-2"
     await remote.close()
+
+
+# --- option endpoints with a real schwab-py client behind the wrapper -----------------
+
+CHAINS_URL = "https://api.schwabapi.com/marketdata/v1/chains"
+EXPIRATIONS_URL = "https://api.schwabapi.com/marketdata/v1/expirationchain"
+
+
+def _fixture() -> dict:
+    from pathlib import Path
+
+    path = Path(__file__).parents[1] / "fixtures/schwab/option_chain_spx_2027-01-15.json"
+    return json.loads(path.read_text())
+
+
+def _token_and_quotes(quotes_body=None):
+    respx.get(TOKEN_URL).mock(return_value=httpx.Response(200, json=_token("tok-1")))
+    return respx.get(QUOTES_URL).mock(
+        return_value=httpx.Response(200, json=quotes_body or QUOTE_BODY)
+    )
+
+
+@pytest.mark.parametrize(("right", "expected"), [(None, "ALL"), ("call", "CALL"), ("put", "PUT")])
+@respx.mock
+async def test_remote_option_chain_sends_enum_contract_type(remote, right, expected):
+    from datetime import date
+
+    _token_and_quotes()
+    chains = respx.get(CHAINS_URL).mock(
+        return_value=httpx.Response(200, json=_fixture()["chain"])
+    )
+    chain = await remote.get_option_chain("SPX", date(2027, 1, 15), right=right, sec_type="index")
+    assert chain.options
+    assert chains.calls[0].request.url.params["contractType"] == expected
+    assert _auth(chains.calls[0]) == "Bearer tok-1"
+    if right is not None:
+        assert {o.type for o in chain.options} == {right}
+    await remote.close()
+
+
+@respx.mock
+async def test_remote_option_chains_range(remote):
+    from datetime import date
+
+    from app.models.options import ExpirationInfo
+
+    _token_and_quotes()
+    chains = respx.get(CHAINS_URL).mock(
+        return_value=httpx.Response(200, json=_fixture()["chain"])
+    )
+    listing = [
+        ExpirationInfo(expiry=date(2027, 1, 15), option_root="SPX", expiration_type="monthly"),
+        ExpirationInfo(expiry=date(2027, 1, 15), option_root="SPXW", expiration_type="unknown"),
+    ]
+    from decimal import Decimal
+
+    results = await remote.get_option_chains(
+        "SPX", date(2027, 1, 15), date(2027, 1, 15), Decimal("0"), Decimal("99999"),
+        right="put", sec_type="index", expirations=listing,
+    )
+    assert results and all(r.chain is not None for r in results)
+    assert chains.calls[0].request.url.params["contractType"] == "PUT"
+    await remote.close()
+
+
+@respx.mock
+async def test_remote_option_expirations(remote):
+    from datetime import date
+
+    _token_and_quotes()
+    respx.get(EXPIRATIONS_URL).mock(
+        return_value=httpx.Response(200, json=_fixture()["expirationchain"])
+    )
+    entries = await remote.get_option_expirations(
+        "SPX", date(2020, 1, 1), date(2030, 1, 1), sec_type="index"
+    )
+    assert entries
+    await remote.close()
+
+
+@respx.mock
+async def test_remote_option_quote_falls_back_to_chain_without_greeks(remote):
+    from datetime import date
+
+    option_id = "SPX   270115C07215000"
+    respx.get(TOKEN_URL).mock(return_value=httpx.Response(200, json=_token("tok-1")))
+    respx.get(QUOTES_URL).mock(
+        return_value=httpx.Response(200, json={option_id: {"quote": {"lastPrice": 1.0}}})
+    )
+    chains = respx.get(CHAINS_URL).mock(
+        return_value=httpx.Response(200, json=_fixture()["chain"])
+    )
+    quote = await remote.get_option_quote("SPX", option_id, sec_type="index")
+    assert quote.strike == 7215
+    assert chains.calls[0].request.url.params["contractType"] == "CALL"
+    assert date(2027, 1, 15) == quote.expiry
+    await remote.close()
+
+
+# --- gemini review follow-ups ---------------------------------------------------------
+
+
+@respx.mock
+async def test_revoked_key_is_not_masked_by_the_cached_token(remote):
+    """Within the back-off a recorded key failure wins over the cached token."""
+    route = respx.get(TOKEN_URL).mock(return_value=httpx.Response(200, json=_token("tok-1", 100)))
+    quotes = respx.get(QUOTES_URL).mock(return_value=httpx.Response(200, json=QUOTE_BODY))
+    await remote.get_last_price("AAPL")  # cached, inside the renewal window
+    route.mock(return_value=_problem(403, "SERVICE_KEY_DISABLED"))
+    for _ in range(3):
+        with pytest.raises(ProviderConnectionError):
+            await remote.get_last_price("AAPL")
+    assert route.call_count == 2  # one failing fetch, then the back-off
+    assert quotes.call_count == 1  # the revoked key never served another request
+    assert remote.is_paused is False
+    await remote.close()
+
+
+@respx.mock
+async def test_key_error_is_logged_at_error_level(remote, caplog):
+    respx.get(TOKEN_URL).mock(return_value=_problem(403, "SERVICE_KEY_DISABLED"))
+    with caplog.at_level("ERROR"):
+        with pytest.raises(ProviderConnectionError):
+            await remote.get_last_price("AAPL")
+    assert any(r.levelname == "ERROR" for r in caplog.records)
+    assert "fake-service-key" not in caplog.text
+    await remote.close()
+
+
+@respx.mock
+async def test_parallel_requests_after_reauth_required_make_one_service_call(remote):
+    async def slow(request):
+        await asyncio.sleep(0.05)
+        return _problem(503, "REAUTH_REQUIRED")
+
+    route = respx.get(TOKEN_URL).mock(side_effect=slow)
+    respx.get(STATUS_URL).mock(return_value=httpx.Response(200, json={"state": "reauth_required"}))
+    before = _fetch_count("reauth_required")
+    results = await asyncio.gather(
+        *(remote.get_last_price("AAPL") for _ in range(5)), return_exceptions=True
+    )
+    assert all(isinstance(r, ProviderConnectionError) for r in results)
+    assert route.call_count == 1
+    assert _fetch_count("reauth_required") == before + 1
+    await remote.close()
+
+
+@respx.mock
+async def test_dropped_client_is_closed(remote, monkeypatch):
+    closed: list[object] = []
+
+    async def fake_close(inner):
+        closed.append(inner)
+
+    monkeypatch.setattr(remote_mod.RemoteTokenSession, "_close_inner", staticmethod(fake_close))
+    monkeypatch.setattr(remote_mod, "CLIENT_CLOSE_GRACE_SECONDS", 0.01)
+    respx.get(TOKEN_URL).mock(return_value=httpx.Response(200, json=_token("tok-1")))
+    respx.get(QUOTES_URL).mock(return_value=httpx.Response(200, json=QUOTE_BODY))
+    await remote.get_last_price("AAPL")
+    remote.unpause()  # drops the token and the client
+    await asyncio.sleep(0.05)
+    assert len(closed) == 1
+    await remote.close()
+
+
+@respx.mock
+async def test_close_waits_for_discard_tasks(remote):
+    respx.get(TOKEN_URL).mock(return_value=httpx.Response(200, json=_token("tok-1")))
+    respx.get(QUOTES_URL).mock(return_value=httpx.Response(200, json=QUOTE_BODY))
+    await remote.get_last_price("AAPL")
+    remote.reset_remote_state()
+    await remote.close()
+    assert not remote._close_tasks
+
+
+# test_connection mapping in remote mode
+
+
+@pytest.mark.parametrize(
+    ("answer", "status"),
+    [
+        (httpx.ConnectError("down"), 503),
+        (_problem(503, "UPSTREAM_UNAVAILABLE"), 503),
+        (_problem(503, "ENCRYPTION_UNAVAILABLE"), 503),
+        (_problem(401, "INVALID_SERVICE_KEY"), 401),
+        (_problem(403, "APP_NOT_ALLOWED"), 401),
+        (_problem(503, "REAUTH_REQUIRED"), 401),
+    ],
+)
+@respx.mock
+async def test_remote_test_connection_maps_service_failures(remote, answer, status):
+    route = respx.get(TOKEN_URL)
+    if isinstance(answer, Exception):
+        route.mock(side_effect=answer)
+    else:
+        route.mock(return_value=answer)
+    respx.get(STATUS_URL).mock(return_value=httpx.Response(200, json={"state": "reauth_required"}))
+    result = await remote.test_connection()
+    assert result["status_code"] == status
+    assert result["success"] is False
+    assert result["message"] == (
+        "Schwab service unavailable" if status == 503 else "Schwab OAuth token expired or invalid"
+    )
+    await remote.close()
+
+
+async def test_remote_test_connection_missing_config_is_503(remote):
+    remote.token_service_url = ""
+    result = await remote.test_connection()
+    assert result["status_code"] == 503

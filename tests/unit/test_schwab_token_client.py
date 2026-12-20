@@ -292,3 +292,32 @@ def test_constructor_validates(kwargs):
     args = {"base_url": BASE, "api_key": KEY, "app_id": "default", **kwargs}
     with pytest.raises(ValueError):
         SchwabTokenServiceClient(**args)
+
+
+@pytest.mark.parametrize("raw", ["nan", "inf", "-inf", "abc"])
+@respx.mock
+async def test_retry_after_ignores_non_finite_values(client, raw):
+    respx.post(REFRESH_URL).mock(
+        return_value=_problem(429, "REFRESH_RATE_LIMITED", headers={"Retry-After": raw})
+    )
+    with pytest.raises(RefreshRateLimited) as exc:
+        await client.force_refresh("2026-12-21T10:30:00Z")
+    assert exc.value.retry_after is None
+
+
+@respx.mock
+async def test_503_encryption_unavailable_is_transient(client):
+    respx.get(TOKEN_URL).mock(return_value=_problem(503, "ENCRYPTION_UNAVAILABLE"))
+    with pytest.raises(TokenServiceUnavailable) as exc:
+        await client.fetch_access_token()
+    assert exc.value.code == "ENCRYPTION_UNAVAILABLE"
+    assert not isinstance(exc.value, ReauthRequired)
+
+
+@respx.mock
+async def test_422_validation_error_is_a_plain_error_without_retry_class(client):
+    respx.post(REFRESH_URL).mock(return_value=_problem(422, "VALIDATION_ERROR"))
+    with pytest.raises(TokenServiceError) as exc:
+        await client.force_refresh("not-a-date")
+    assert type(exc.value) is TokenServiceError
+    assert exc.value.code == "VALIDATION_ERROR"

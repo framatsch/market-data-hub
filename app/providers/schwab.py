@@ -33,6 +33,7 @@ import os
 import re
 import tempfile
 from datetime import UTC, date, datetime, timedelta
+from enum import Enum
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Literal
@@ -79,6 +80,10 @@ _HTTP_OK = 200
 _CONNECTION_TEST_SYMBOL = "AAPL"
 # A Schwab refresh token expires this many days after it was created.
 SCHWAB_TOKEN_LIFETIME_DAYS = 7
+# Remote causes that mean "the login or key is unusable" (vs. a service outage).
+_REMOTE_AUTH_REASONS = frozenset(
+    {"reauth_required", "invalid_key", "app_not_allowed", "schwab_rejected"}
+)
 
 
 def token_creation_time(token_json: str) -> datetime | None:
@@ -502,10 +507,12 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
 
     async def _get_client(self) -> Any:
         if self._paused:
+            if self._pause_reason == "reauth_required_remote":
+                raise ProviderConnectionError(
+                    f"{REAUTH_MESSAGE}.", details={"reason": "reauth_required"}
+                )
             raise ProviderConnectionError(
-                f"{REAUTH_MESSAGE}."
-                if self._pause_reason == "reauth_required_remote"
-                else "Schwab provider paused - re-authorization required"
+                "Schwab provider paused - re-authorization required"
             )
         if self.is_remote:
             return await self._remote_session().get_client()
@@ -861,7 +868,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
             # pause or alert here: the token service owns the login.
             raise ProviderConnectionError(
                 "Schwab rejected the access token from the token service.",
-                details={"status_code": status_code},
+                details={"reason": "schwab_rejected", "status_code": status_code},
             )
         if status_code in (_HTTP_UNAUTHORIZED, _HTTP_FORBIDDEN):
             was_initialized = self._mark_paused()
@@ -1035,6 +1042,24 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         except Exception as exc:
             error_message = str(exc)
             lowered = error_message.lower()
+            reason = (
+                exc.details.get("reason")
+                if self.is_remote and isinstance(exc, ProviderConnectionError)
+                else None
+            )
+            if reason is not None:
+                # Remote mode: a structured cause beats the substring heuristic.
+                auth_failure = reason in _REMOTE_AUTH_REASONS
+                return {
+                    "status_code": 401 if auth_failure else 503,
+                    "success": False,
+                    "message": (
+                        "Schwab OAuth token expired or invalid"
+                        if auth_failure
+                        else "Schwab service unavailable"
+                    ),
+                    "details": {"error": error_message, "reason": reason},
+                }
             if any(
                 token in lowered
                 for token in ("token", "unauthor", "forbidden", "expired", "invalid")
@@ -1214,11 +1239,14 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
     @staticmethod
     def _contract_type(client: Any, right: Literal["call", "put"] | None) -> Any:
         """schwab-py's enum when the client exposes it, else the raw API value."""
-        options_ns = getattr(type(client), "Options", None)
+        # Instance lookup: a wrapper client forwards ``Options`` per instance. Only a
+        # real Enum counts, so a plain Mock keeps the string fallback.
+        options_ns = getattr(client, "Options", None)
         enum = getattr(options_ns, "ContractType", None) if options_ns is not None else None
-        if enum is None:
+        if not (isinstance(enum, type) and issubclass(enum, Enum)):
             return {None: "ALL", "call": "CALL", "put": "PUT"}[right]
-        return {None: enum.ALL, "call": enum.CALL, "put": enum.PUT}[right]
+        name = {None: "ALL", "call": "CALL", "put": "PUT"}[right]
+        return enum[name]
 
     async def get_option_expirations(
         self, symbol: str, start: date, end: date, *, sec_type: str = "stock"
@@ -1551,6 +1579,8 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         if remote is not None:
             await remote.aclose()
             self._client = None
+        if self._close_tasks:
+            await asyncio.gather(*self._close_tasks, return_exceptions=True)
         if self._token_watcher_task is not None:
             self._token_watcher_task.cancel()
             try:

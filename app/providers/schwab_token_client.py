@@ -25,6 +25,7 @@ chained into the raised errors. Access tokens are excluded from ``repr``.
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -436,6 +437,7 @@ def _retry_after(response: httpx.Response) -> float | None:
     if raw is None:
         return None
     try:
-        return max(0.0, float(raw))
+        parsed = float(raw)
     except ValueError:
         return None
+    return max(0.0, parsed) if math.isfinite(parsed) else None
