@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Schwab remote token source: when Schwab rejects (401/403) a token even right after a forced refresh at the token service (for example because the Schwab app is not subscribed to the Market Data API product), MDH no longer forces a new refresh on every following request (which could run into the service's `429 REFRESH_RATE_LIMITED`). Further 401s fail at once with "Schwab rejected the request (HTTP <code>) with the token from the token service: …" (`reason: "schwab_rejected"`, `source: "schwab"`, `app_id`). One forced refresh is allowed again once the service hands out a different token, a Schwab call succeeds, the token source or URL changes, or the new `SCHWAB_TOKEN_SERVICE_REJECT_COOLDOWN_SECONDS` (default `1800`) has passed. Concurrent 401s cause at most one forced refresh. Logs: one warning when the breaker opens, one info line when it resets. The provider still does not pause; re-authorization handling, the connection test and local mode are unchanged.
+
 ## [1.18.2] - 2026-12-20
 
 ### Fixed

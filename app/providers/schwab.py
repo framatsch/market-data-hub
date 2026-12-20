@@ -52,7 +52,11 @@ from app.models.price import PriceBar, PriceQuote
 from app.observability.metrics import PROVIDER_RATE_LIMITS, UPSTREAM_REQUESTS
 from app.providers.base import BaseOptionsProvider, BasePriceProvider
 from app.providers.request_budget import PacerExhausted, RequestPacer
-from app.providers.schwab_remote_session import REAUTH_MESSAGE, RemoteTokenSession
+from app.providers.schwab_remote_session import (
+    REAUTH_MESSAGE,
+    RemoteTokenSession,
+    schwab_rejected_message,
+)
 from app.utils.errors import (
     AppError,
     DataNotFoundError,
@@ -86,14 +90,8 @@ _REMOTE_AUTH_REASONS = frozenset(
 )
 
 
-def _remote_schwab_rejected_message(status_code: int) -> str:
-    """Message for a Schwab 401/403 on a token the token service delivered."""
-    return (
-        f"Schwab rejected the request (HTTP {status_code}) with the token from the "
-        "token service: the Schwab app may not be subscribed to the Market Data API "
-        "product, or the token was revoked. Use 'Test connection' in the token "
-        "service to check each API product."
-    )
+# Message for a Schwab 401/403 on a token the token service delivered.
+_remote_schwab_rejected_message = schwab_rejected_message
 
 
 def token_creation_time(token_json: str) -> datetime | None:
@@ -306,6 +304,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         session, self._remote = self._remote, None
         if session is None:
             return
+        session.reset_rejection("token source configuration changed")
         try:
             task = asyncio.get_running_loop().create_task(session.aclose())
         except RuntimeError:  # no running loop: nothing is scheduled to clean up
@@ -394,6 +393,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
                 timeout=settings.SCHWAB_TOKEN_SERVICE_TIMEOUT_SECONDS,
                 margin_seconds=settings.SCHWAB_TOKEN_REFRESH_MARGIN_SECONDS,
                 probe_seconds=settings.SCHWAB_TOKEN_SERVICE_PROBE_SECONDS,
+                reject_cooldown_seconds=settings.SCHWAB_TOKEN_SERVICE_REJECT_COOLDOWN_SECONDS,
                 api_key_loader=self._load_service_api_key,
                 on_reauth_required=lambda: self._on_remote_reauth_required(holder[0]),
                 on_recovered=lambda: self._on_remote_recovered(holder[0]),
@@ -915,10 +915,7 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         if status_code in (_HTTP_UNAUTHORIZED, _HTTP_FORBIDDEN) and self.is_remote:
             # The forced refresh and one retry already happened for a 401. Never
             # pause or alert here: the token service owns the login.
-            raise ProviderConnectionError(
-                "Schwab rejected the access token from the token service.",
-                details={"reason": "schwab_rejected", "status_code": status_code},
-            )
+            raise self._remote_session().rejected_error(status_code)
         if status_code in (_HTTP_UNAUTHORIZED, _HTTP_FORBIDDEN):
             was_initialized = self._mark_paused()
             if was_initialized:

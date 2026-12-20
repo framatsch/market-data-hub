@@ -188,6 +188,10 @@ class Settings(BaseSettings):
     # guarantees at least 300 s of remaining lifetime, so the margin stays below that.
     SCHWAB_TOKEN_REFRESH_MARGIN_SECONDS: int = Field(default=120, ge=0, lt=300)
     SCHWAB_TOKEN_SERVICE_PROBE_SECONDS: float = Field(default=60.0, gt=0)
+    # After Schwab rejected (401/403) a token even after a forced refresh, further
+    # 401s fail fast without forcing another refresh until the token service hands
+    # out a different token, a Schwab call succeeds, or this cool-down has passed.
+    SCHWAB_TOKEN_SERVICE_REJECT_COOLDOWN_SECONDS: float = Field(default=1800.0, gt=0)
     OPTION_RANGE_MAX_EXPIRATIONS: int = Field(default=40, ge=1)
     OPTION_RANGE_MAX_DAYS: int = Field(default=400, ge=1)
     OPTION_RANGE_MAX_CONTRACTS: int = Field(default=2000, ge=1)

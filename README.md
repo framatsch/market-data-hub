@@ -179,6 +179,7 @@ Settings come from environment variables (see `.env.example`). **Provider creden
 | `SCHWAB_TOKEN_SERVICE_URL`, `SCHWAB_TOKEN_SERVICE_APP_ID` | –, `default` | Remote mode only. The URL is the client URL `…/v1/schwab/apps/<app_id>` (its app id wins) or a plain base URL, which uses `SCHWAB_TOKEN_SERVICE_APP_ID` |
 | `SCHWAB_TOKEN_SERVICE_API_KEY` | – | Fallback only; a key stored in the Admin UI wins |
 | `SCHWAB_TOKEN_SERVICE_TIMEOUT_SECONDS`, `SCHWAB_TOKEN_REFRESH_MARGIN_SECONDS`, `SCHWAB_TOKEN_SERVICE_PROBE_SECONDS` | `5`, `120`, `60` | The margin must stay below 300 |
+| `SCHWAB_TOKEN_SERVICE_REJECT_COOLDOWN_SECONDS` | `1800` | Remote mode only. After Schwab rejected a token even after a forced refresh, no further forced refresh for that token during this time (`>0`) |
 | `PROVIDER_REQUEST_TIMEOUT` / `PROVIDER_MAX_RETRIES` | `10.0` / `3` | |
 | `EARNINGS_CALENDAR_RESYNC_HOURS`, `EARNINGS_ACTUALS_WINDOW_DAYS`, `EARNINGS_RETRY_MINUTES` | `24`, `10`, `30` | See [Earnings Calendar](#earnings-calendar) |
 | `EARNINGS_DAY_CALENDAR_WEEKDAYS`, `EARNINGS_SYMBOL_RESYNC_DAYS` | `7`, `7` | Day-calendar window and weekly date check of per-symbol providers (EarningsAPI) |
@@ -230,7 +231,7 @@ Switch to remote mode:
 3. Where network policies are used, allow egress from MDH to the token service.
 4. Verify with `GET /api/admin/schwab/auth/status` (`token_source: remote`) and one option-chain request.
 
-In remote mode MDH keeps no refresh token and no app secret, renews the access token shortly before it expires, and after a Schwab `401` asks the service for one forced refresh and retries the request once. If the service reports that a re-login is required, the provider pauses and recovers by itself once the login is renewed; no webhook is sent. The local OAuth endpoints answer `409` (`SCHWAB_TOKEN_SOURCE_REMOTE`).
+In remote mode MDH keeps no refresh token and no app secret, renews the access token shortly before it expires, and after a Schwab `401` asks the service for one forced refresh and retries the request once. If Schwab rejects the freshly refreshed token too (for example because the Schwab app is not subscribed to the Market Data API product), MDH stops forcing refreshes for that token: further `401`s fail at once with the Schwab-rejected error until the service hands out a different token, a Schwab call succeeds, the token source or URL changes, or `SCHWAB_TOKEN_SERVICE_REJECT_COOLDOWN_SECONDS` (default `1800`) has passed; then one forced refresh is allowed again. If the service reports that a re-login is required, the provider pauses and recovers by itself once the login is renewed; no webhook is sent. The local OAuth endpoints answer `409` (`SCHWAB_TOKEN_SOURCE_REMOTE`).
 
 Roll back by setting **Token source** back to `local`. This needs a valid stored `token_json`, so re-authorize locally if necessary. Warning: a local login for a Schwab app that the token service also manages replaces the service's refresh token and breaks every other client of that app. Use `local` only for an app no token service manages, or log in at the token service again afterwards.
 

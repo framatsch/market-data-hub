@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -986,3 +987,244 @@ def test_token_days_remaining_is_shared_and_never_negative():
     assert token_days_remaining(now, now) == 7
     assert token_days_remaining(now - timedelta(days=3, hours=12), now) == 3
     assert token_days_remaining(now - timedelta(days=9), now) == 0
+
+
+# --- forced-refresh breaker ----------------------------------------------------------
+
+_LOGGER = "app.providers.schwab_remote_session"
+
+
+def _by_token(rejected: set[str]):
+    def answer(request):
+        if _auth_header(request).removeprefix("Bearer ") in rejected:
+            return httpx.Response(401, json={})
+        return httpx.Response(200, json=QUOTE_BODY)
+
+    return answer
+
+
+def _warnings(caplog) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if r.name == _LOGGER and r.levelno == logging.WARNING]
+
+
+def _infos(caplog) -> list[logging.LogRecord]:
+    return [
+        r
+        for r in caplog.records
+        if r.name == _LOGGER and r.levelno == logging.INFO and "breaker reset" in r.getMessage()
+    ]
+
+
+async def _open_breaker(provider: SchwabProvider) -> None:
+    with pytest.raises(ProviderConnectionError):
+        await provider.get_last_price("AAPL")
+    assert provider._remote is not None and provider._remote.rejection_active()
+
+
+@respx.mock
+async def test_breaker_opens_and_next_401_fails_fast_without_refresh(remote, caplog):
+    caplog.set_level(logging.DEBUG, logger=_LOGGER)
+    respx.get(TOKEN_URL).mock(return_value=httpx.Response(200, json=_token("tok-1")))
+    refresh = respx.post(REFRESH_URL).mock(
+        return_value=httpx.Response(200, json=_token("tok-2", 3600))
+    )
+    quotes = respx.get(QUOTES_URL).mock(side_effect=_by_token({"tok-1", "tok-2"}))
+    remote._fire_webhook = AsyncMock()
+
+    with pytest.raises(ProviderConnectionError) as first:
+        await remote.get_last_price("AAPL")
+    assert first.value.details["reason"] == "schwab_rejected"
+    assert first.value.details["source"] == "schwab"
+    assert refresh.call_count == 1
+    assert quotes.call_count == 2
+
+    for _ in range(3):
+        with pytest.raises(ProviderConnectionError) as again:
+            await remote.get_last_price("AAPL")
+        assert again.value.details == {
+            "reason": "schwab_rejected",
+            "status_code": 401,
+            "source": "schwab",
+            "app_id": "default",
+        }
+        assert again.value.message.startswith(
+            "Schwab rejected the request (HTTP 401) with the token from the token service"
+        )
+        assert "Market Data API product" in again.value.message
+
+    assert refresh.call_count == 1  # no further forced refresh
+    assert quotes.call_count == 5  # one call each, no retry
+    assert len(_warnings(caplog)) == 1
+    assert remote.is_paused is False
+    remote._fire_webhook.assert_not_called()
+    await remote.close()
+
+
+@respx.mock
+async def test_concurrent_401s_cause_at_most_one_forced_refresh(remote):
+    respx.get(TOKEN_URL).mock(return_value=httpx.Response(200, json=_token("tok-1")))
+    refresh = respx.post(REFRESH_URL).mock(
+        return_value=httpx.Response(200, json=_token("tok-2", 3600))
+    )
+    respx.get(QUOTES_URL).mock(side_effect=_by_token({"tok-1", "tok-2"}))
+
+    results = await asyncio.gather(
+        *(remote.get_last_price("AAPL") for _ in range(10)), return_exceptions=True
+    )
+    assert all(isinstance(r, ProviderConnectionError) for r in results)
+    assert refresh.call_count == 1
+
+    # A second burst against the rejected token forces no refresh at all.
+    results = await asyncio.gather(
+        *(remote.get_last_price("AAPL") for _ in range(10)), return_exceptions=True
+    )
+    assert all(isinstance(r, ProviderConnectionError) for r in results)
+    assert refresh.call_count == 1
+    await remote.close()
+
+
+@respx.mock
+async def test_401_on_refreshed_token_from_another_request_opens_breaker(remote):
+    """A request rejected with the forced-refresh token must not refresh again."""
+    respx.get(TOKEN_URL).mock(return_value=httpx.Response(200, json=_token("tok-1")))
+    refresh = respx.post(REFRESH_URL).mock(
+        return_value=httpx.Response(200, json=_token("tok-2", 3600))
+    )
+    respx.get(QUOTES_URL).mock(side_effect=_by_token({"tok-1", "tok-2"}))
+    session = remote._remote_session()
+    await session.get_client()
+    stale = session.token
+    await session.recover(stale)  # forced refresh -> tok-2, retry not done yet
+    refreshed = session.token
+    assert refresh.call_count == 1
+
+    with pytest.raises(ProviderConnectionError) as exc:
+        await session.recover(refreshed)
+    assert exc.value.details["reason"] == "schwab_rejected"
+    assert refresh.call_count == 1
+    assert session.rejection_active()
+    await remote.close()
+
+
+@respx.mock
+async def test_breaker_resets_when_service_hands_out_a_new_token(remote, caplog):
+    caplog.set_level(logging.INFO, logger=_LOGGER)
+    respx.get(TOKEN_URL).mock(
+        side_effect=[
+            httpx.Response(200, json=_token("tok-1")),
+            httpx.Response(200, json=_token("tok-3", 2400)),
+        ]
+    )
+    refresh = respx.post(REFRESH_URL).mock(
+        side_effect=[
+            # Little life left: the next request fetches a token from the service again.
+            httpx.Response(200, json=_token("tok-2", 60)),
+            httpx.Response(200, json=_token("tok-4", 3600)),
+        ]
+    )
+    respx.get(QUOTES_URL).mock(side_effect=_by_token({"tok-1", "tok-2", "tok-3"}))
+    await _open_breaker(remote)
+
+    quote = await remote.get_last_price("AAPL")  # tok-3 rejected -> one refresh -> tok-4
+
+    assert str(quote.price) == "101.5"
+    assert refresh.call_count == 2
+    assert any("new token" in r.getMessage() for r in _infos(caplog))
+    await remote.close()
+
+
+@respx.mock
+async def test_breaker_resets_after_a_successful_schwab_call(remote, caplog):
+    caplog.set_level(logging.INFO, logger=_LOGGER)
+    respx.get(TOKEN_URL).mock(return_value=httpx.Response(200, json=_token("tok-1")))
+    refresh = respx.post(REFRESH_URL).mock(
+        side_effect=[
+            httpx.Response(200, json=_token("tok-2", 3600)),
+            httpx.Response(200, json=_token("tok-3", 3000)),
+        ]
+    )
+    respx.get(QUOTES_URL).mock(
+        side_effect=[
+            httpx.Response(401, json={}),
+            httpx.Response(401, json={}),
+            httpx.Response(200, json=QUOTE_BODY),  # tok-2 works now
+            httpx.Response(401, json={}),  # tok-2 revoked later
+            httpx.Response(200, json=QUOTE_BODY),
+        ]
+    )
+    await _open_breaker(remote)
+
+    await remote.get_last_price("AAPL")
+    assert remote._remote is not None and not remote._remote.rejection_active()
+    assert any("succeeded" in r.getMessage() for r in _infos(caplog))
+
+    quote = await remote.get_last_price("AAPL")  # one forced refresh is allowed again
+    assert str(quote.price) == "101.5"
+    assert refresh.call_count == 2
+    await remote.close()
+
+
+@respx.mock
+async def test_breaker_resets_after_cool_down(remote, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger=_LOGGER)
+    monkeypatch.setattr(settings, "SCHWAB_TOKEN_SERVICE_REJECT_COOLDOWN_SECONDS", 0.05)
+    respx.get(TOKEN_URL).mock(return_value=httpx.Response(200, json=_token("tok-1")))
+    refresh = respx.post(REFRESH_URL).mock(
+        return_value=httpx.Response(200, json=_token("tok-2", 3600))
+    )
+    respx.get(QUOTES_URL).mock(side_effect=_by_token({"tok-1", "tok-2"}))
+    await _open_breaker(remote)
+
+    await asyncio.sleep(0.1)
+    with pytest.raises(ProviderConnectionError):
+        await remote.get_last_price("AAPL")
+
+    assert refresh.call_count == 2  # exactly one more forced refresh
+    assert any("cool-down" in r.getMessage() for r in _infos(caplog))
+    assert remote._remote is not None and remote._remote.rejection_active()
+    await remote.close()
+
+
+@respx.mock
+async def test_breaker_resets_on_token_config_change(remote, caplog):
+    caplog.set_level(logging.INFO, logger=_LOGGER)
+    respx.get(TOKEN_URL).mock(return_value=httpx.Response(200, json=_token("tok-1")))
+    respx.post(REFRESH_URL).mock(return_value=httpx.Response(200, json=_token("tok-2", 3600)))
+    respx.get(QUOTES_URL).mock(side_effect=_by_token({"tok-1", "tok-2"}))
+    await _open_breaker(remote)
+    old = remote._remote
+
+    remote.configure(
+        _runtime_config({"token_source": "remote", "token_service_url": "https://other.example.test"})
+    )
+
+    assert remote._remote is None
+    assert old is not None and not old.rejection_active()
+    assert any("configuration changed" in r.getMessage() for r in _infos(caplog))
+    assert not remote._remote_session().rejection_active()
+    await remote.close()
+
+
+async def test_local_mode_401_keeps_pause_and_creates_no_remote_session():
+    provider = SchwabProvider()
+    provider.token_source = "local"
+    provider._client = Mock()
+    provider._fire_webhook = AsyncMock()
+
+    with pytest.raises(ProviderConnectionError) as exc:
+        await provider._handle_error_status(401, "AAPL", "quote")
+
+    assert "Re-authorize through the admin UI" in exc.value.message
+    assert provider.is_paused is True
+    assert provider._remote is None
+    provider._fire_webhook.assert_awaited_once()
+
+
+def test_cool_down_setting_must_be_positive():
+    from pydantic import ValidationError
+
+    from app.config import Settings
+
+    with pytest.raises(ValidationError):
+        Settings(SCHWAB_TOKEN_SERVICE_REJECT_COOLDOWN_SECONDS=0)
+    assert Settings().SCHWAB_TOKEN_SERVICE_REJECT_COOLDOWN_SECONDS == 1800

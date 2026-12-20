@@ -69,8 +69,28 @@ CLIENT_CLOSE_GRACE_SECONDS = 120.0
 DEFAULT_RATE_LIMIT_WAIT_SECONDS = 10.0
 MAX_RATE_LIMIT_WAIT_SECONDS = 300.0
 _HTTP_UNAUTHORIZED = 401
+_HTTP_FORBIDDEN = 403
+_SCHWAB_REJECTED_STATUSES = (_HTTP_UNAUTHORIZED, _HTTP_FORBIDDEN)
+# Default wait before a token Schwab rejected even after a forced refresh may be
+# force-refreshed again (SCHWAB_TOKEN_SERVICE_REJECT_COOLDOWN_SECONDS).
+DEFAULT_REJECT_COOLDOWN_SECONDS = 1800.0
 
 REAUTH_MESSAGE = "Schwab re-authorization required at the token service"
+
+
+def schwab_rejected_message(status_code: int) -> str:
+    """Message for a Schwab 401/403 on a token the token service delivered."""
+    return (
+        f"Schwab rejected the request (HTTP {status_code}) with the token from the "
+        "token service: the Schwab app may not be subscribed to the Market Data API "
+        "product, or the token was revoked. Use 'Test connection' in the token "
+        "service to check each API product."
+    )
+
+
+def _token_identity(token: AccessToken) -> str:
+    """Identity of a token as the service sees it (``expires_at`` as sent)."""
+    return token.expires_at_raw or token.expires_at.isoformat()
 
 
 def build_token_dict(token: AccessToken, now: float | None = None) -> dict[str, Any]:
@@ -131,23 +151,40 @@ class RemoteSchwabClient:
         args: tuple[Any, ...],
         kwargs: dict[str, Any],
     ) -> Any:
+        session = self._session
         try:
             response = await first
         except InvalidTokenError:
             pass
         else:
-            if getattr(response, "status_code", None) != _HTTP_UNAUTHORIZED:
+            status = getattr(response, "status_code", None)
+            if status != _HTTP_UNAUTHORIZED:
+                if isinstance(status, int) and 200 <= status < 300:
+                    session.note_success()
                 return response
+            if session.rejection_active():
+                # A forced refresh already failed for this token: fail fast, no
+                # further refresh at the token service.
+                logger.debug(
+                    "Schwab rejected the token again; forced refresh suppressed (%s)", name
+                )
+                raise session.rejected_error(status)
         # Schwab (or authlib) rejected the token: one forced refresh, one retry.
-        refreshed = await self._session.recover(used_token)
-        new_inner, _ = refreshed._state
+        refreshed = await session.recover(used_token)
+        new_inner, retry_token = refreshed._state
         try:
-            return await getattr(new_inner, name)(*args, **kwargs)
+            response = await getattr(new_inner, name)(*args, **kwargs)
         except InvalidTokenError as exc:
             raise ProviderConnectionError(
                 "Schwab rejected the token again after a forced refresh.",
                 details={"reason": "schwab_rejected", "hint": "Check the Schwab login at the token service."},
             ) from exc
+        status = getattr(response, "status_code", None)
+        if status in _SCHWAB_REJECTED_STATUSES:
+            session.open_rejection(retry_token, status)
+        elif isinstance(status, int) and 200 <= status < 300:
+            session.note_success()
+        return response
 
 
 class RemoteTokenSession:
@@ -161,6 +198,7 @@ class RemoteTokenSession:
         timeout: float,
         margin_seconds: float,
         probe_seconds: float,
+        reject_cooldown_seconds: float = DEFAULT_REJECT_COOLDOWN_SECONDS,
         api_key_loader: Callable[[], Awaitable[str | None]],
         on_reauth_required: Callable[[], None],
         on_recovered: Callable[[], None],
@@ -192,6 +230,13 @@ class RemoteTokenSession:
         self._backoff_error: tuple[str, dict[str, Any]] | None = None
         self._refresh_blocked_until = 0.0
         self._reauth_required = False
+        # Forced-refresh breaker: identity of the token Schwab rejected even after a
+        # forced refresh, and when (monotonic) that was noticed. While it holds,
+        # Schwab 401s fail fast instead of forcing another refresh.
+        self._reject_cooldown = reject_cooldown_seconds
+        self._rejected: tuple[str, float] | None = None
+        # Identity of the token the last forced refresh delivered (until it worked).
+        self._forced_identity: str | None = None
         self._retired: dict[asyncio.Task[None], Any] = {}
         self.last_refresh_at: datetime | None = None
 
@@ -330,6 +375,8 @@ class RemoteTokenSession:
         )
         self._token = token
         self.last_refresh_at = datetime.now(UTC)
+        if self._rejected is not None and self._rejected[0] != _token_identity(token):
+            self.reset_rejection("the token service issued a new token")
         if self._client is None:
             self._client = RemoteSchwabClient(self, inner, token)
         else:
@@ -390,10 +437,13 @@ class RemoteTokenSession:
             return self._client
         return None
 
-    async def recover(self, rejected: AccessToken) -> RemoteSchwabClient:
+    async def recover(
+        self, rejected: AccessToken, status_code: int = _HTTP_UNAUTHORIZED
+    ) -> RemoteSchwabClient:
         """Forced refresh after Schwab rejected ``rejected`` (single-flight).
 
-        Returns the client to use for the retry.
+        Returns the client to use for the retry. Raises the Schwab-rejected error
+        without calling the service while the forced-refresh breaker is open.
         """
         async with self._lock:
             self._raise_if_reauth_required()
@@ -402,6 +452,9 @@ class RemoteTokenSession:
                 # Another request already refreshed: use the current client.
                 if self._client is not None:
                     return self._client
+            if self._block_forced_refresh(rejected, status_code):
+                logger.debug("Forced refresh suppressed: Schwab rejected this token already")
+                raise self.rejected_error(status_code)
             if time.monotonic() < self._refresh_blocked_until:
                 raise ProviderConnectionError(
                     "Token service rate-limited the Schwab token refresh; "
@@ -419,7 +472,84 @@ class RemoteTokenSession:
             except TokenServiceError as exc:
                 raise self._to_provider_error(exc) from None
             SCHWAB_TOKEN_FETCH.labels("refresh_ok").inc()
-            return self._install(token)
+            client = self._install(token)
+            self._forced_identity = _token_identity(token)
+            return client
+
+    # -- forced-refresh breaker --------------------------------------------------
+
+    def rejection_active(self) -> bool:
+        """True while Schwab 401s must not force another refresh.
+
+        Ends (one info line) when the cool-down has passed or the current token is
+        no longer the rejected one.
+        """
+        rejected = self._rejected
+        if rejected is None:
+            return False
+        identity, since = rejected
+        if time.monotonic() - since >= self._reject_cooldown:
+            self.reset_rejection("cool-down elapsed")
+            return False
+        current = self._token
+        if current is not None and _token_identity(current) != identity:
+            self.reset_rejection("the token service issued a new token")
+            return False
+        return True
+
+    def _block_forced_refresh(self, rejected: AccessToken, status_code: int) -> bool:
+        """Called under the lock once no newer token than ``rejected`` is installed."""
+        if self.rejection_active():
+            return True
+        if self._forced_identity is not None and self._forced_identity == _token_identity(
+            rejected
+        ):
+            # The token of the last forced refresh was rejected (by another request
+            # than the retry, or before the retry finished): no second refresh.
+            self.open_rejection(rejected, status_code)
+            return True
+        return False
+
+    def open_rejection(self, token: AccessToken, status_code: int) -> None:
+        """Schwab rejected a freshly refreshed token: stop forcing refreshes for it."""
+        identity = _token_identity(token)
+        if self._rejected is not None and self._rejected[0] == identity:
+            return  # already open (concurrent retries): one warning only
+        self._rejected = (identity, time.monotonic())
+        logger.warning(
+            "Schwab rejected the token from the token service even after a forced "
+            "refresh (HTTP %s, app '%s'); no further forced refresh for this token "
+            "for up to %.0f s. The Schwab app may not be subscribed to the Market "
+            "Data API product.",
+            status_code,
+            self._app_id,
+            self._reject_cooldown,
+        )
+
+    def reset_rejection(self, reason: str) -> None:
+        """Allow one forced refresh again."""
+        self._forced_identity = None
+        if self._rejected is None:
+            return
+        self._rejected = None
+        logger.info("Schwab forced-refresh breaker reset: %s", reason)
+
+    def note_success(self) -> None:
+        """A Schwab call succeeded: the token works."""
+        if self._rejected is None and self._forced_identity is None:
+            return
+        self.reset_rejection("a Schwab call succeeded")
+
+    def rejected_error(self, status_code: int) -> ProviderConnectionError:
+        return ProviderConnectionError(
+            schwab_rejected_message(status_code),
+            details={
+                "reason": "schwab_rejected",
+                "status_code": status_code,
+                "source": "schwab",
+                "app_id": self._app_id,
+            },
+        )
 
     # -- errors -----------------------------------------------------------------
 
