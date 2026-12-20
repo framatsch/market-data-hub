@@ -452,6 +452,10 @@ async def update_admin_credentials(
     if provider_name == "schwab" and "token_service_api_key" in updated:
         # The provider drops its cached client and token and uses the new key.
         await registry.reload_from_config(get_provider_config_repository())
+        schwab = registry.get_provider_instance("schwab")
+        reset = getattr(schwab, "reset_remote_state", None)
+        if reset is not None:
+            reset()
     return {"updated": updated, "errors": []}
 
 

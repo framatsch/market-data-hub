@@ -16,13 +16,13 @@
 
 ## 3. Provider integration
 
-- [ ] 3.1 Branch `SchwabProvider._get_client()` on the token source. In remote mode, build the client via `client_from_access_functions` (D2), with an in-memory token cache and single-flight lock (D3)
-- [ ] 3.2 Rebuild the client before `expires_at − margin`, and keep using a valid cached token on transient token-service errors
-- [ ] 3.3 Disable `_resolve_token_path`, `_persist_token_if_changed`, the token watcher and the expiry webhook in remote mode
-- [ ] 3.4 Implement the forced refresh plus a single retry on Schwab 401 in remote mode (D4), keeping the `PROVIDER_NOT_ENTITLED` mapping
-- [ ] 3.5 Implement remote paused state `reauth_required_remote` with the status probe task and automatic recovery (D5), and cancel the probe on provider shutdown and on a token-source switch
-- [ ] 3.6 Reload the provider on a `token_source` change and drop the cached client and token
-- [ ] 3.7 Unit tests: default local unchanged; remote first fetch; ten concurrent requests ⇒ one fetch; renewal before expiry; 401 ⇒ refresh ⇒ retry success; second 401 ⇒ error without pause; `REAUTH_REQUIRED` ⇒ paused, no webhook; probe ⇒ recovery; transient error with valid cache ⇒ request proceeds
+- [x] 3.1 Branch `SchwabProvider._get_client()` on the token source. In remote mode, build the client via `client_from_access_functions` (D2), with an in-memory token cache and single-flight lock (D3)
+- [x] 3.2 Rebuild the client before `expires_at − margin`, and keep using a valid cached token on transient token-service errors
+- [x] 3.3 Disable `_resolve_token_path`, `_persist_token_if_changed`, the token watcher and the expiry webhook in remote mode
+- [x] 3.4 Implement the forced refresh plus a single retry on Schwab 401 in remote mode (D4), keeping the `PROVIDER_NOT_ENTITLED` mapping
+- [x] 3.5 Implement remote paused state `reauth_required_remote` with the status probe task and automatic recovery (D5), and cancel the probe on provider shutdown and on a token-source switch
+- [x] 3.6 Reload the provider on a `token_source` change and drop the cached client and token
+- [x] 3.7 Unit tests: default local unchanged; remote first fetch; ten concurrent requests ⇒ one fetch; renewal before expiry; 401 ⇒ refresh ⇒ retry success; second 401 ⇒ error without pause; `REAUTH_REQUIRED` ⇒ paused, no webhook; probe ⇒ recovery; transient error with valid cache ⇒ request proceeds
 
 ## 4. Admin API and UI
 

@@ -51,6 +51,7 @@ from app.models.price import PriceBar, PriceQuote
 from app.observability.metrics import PROVIDER_RATE_LIMITS, UPSTREAM_REQUESTS
 from app.providers.base import BaseOptionsProvider, BasePriceProvider
 from app.providers.request_budget import PacerExhausted, RequestPacer
+from app.providers.schwab_remote_session import REAUTH_MESSAGE, RemoteTokenSession
 from app.utils.errors import (
     AppError,
     DataNotFoundError,
@@ -227,6 +228,8 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         self.rate_limit_max_wait = settings.SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS
         self.token_source: str = settings.SCHWAB_TOKEN_SOURCE
         self.token_service_url: str = settings.SCHWAB_TOKEN_SERVICE_URL
+        self._remote: RemoteTokenSession | None = None
+        self._pause_reason: str | None = None
         self._pacer = RequestPacer(
             self.rate_limit_per_sec, self.rate_limit_per_min, self.rate_limit_max_wait
         )
@@ -252,12 +255,15 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
                 settings.SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS,
             )
         )
+        previous = (self.token_source, self.token_service_url)
         self.token_source = connection.get(
             "token_source", settings.SCHWAB_TOKEN_SOURCE
         )
         self.token_service_url = (
             connection.get("token_service_url") or settings.SCHWAB_TOKEN_SERVICE_URL
         )
+        if previous != (self.token_source, self.token_service_url):
+            self.reset_remote_state()
         # Update the limits in place: slots already booked stay booked, so a config
         # reload cannot open a burst above the limit.
         self._pacer.per_second = self.rate_limit_per_sec
@@ -267,6 +273,55 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
     @property
     def is_paused(self) -> bool:
         return self._paused
+
+    @property
+    def is_remote(self) -> bool:
+        return self.token_source == "remote"
+
+    def reset_remote_state(self) -> None:
+        """Drop the cached client and token and stop the probe (source, URL or key changed)."""
+        session, self._remote = self._remote, None
+        self._client = None
+        if self._pause_reason == "reauth_required_remote" or not self.is_remote:
+            self._paused = False
+            self._pause_reason = None
+        if session is not None:
+            try:
+                asyncio.get_running_loop().create_task(session.aclose())
+            except RuntimeError:  # no running loop: nothing is scheduled to clean up
+                pass
+
+    def _on_remote_reauth_required(self) -> None:
+        # No webhook in remote mode: the token service alerts.
+        self._paused = True
+        self._pause_reason = "reauth_required_remote"
+        self._client = None
+
+    def _on_remote_recovered(self) -> None:
+        self._paused = False
+        self._pause_reason = None
+        self._client = None
+
+    async def _load_service_api_key(self) -> str | None:
+        stored = await self._load_repository_credential("token_service_api_key")
+        if stored:
+            return stored
+        fallback = settings.SCHWAB_TOKEN_SERVICE_API_KEY
+        return fallback.get_secret_value() if fallback is not None else None
+
+    def _remote_session(self) -> RemoteTokenSession:
+        if self._remote is None:
+            self._remote = RemoteTokenSession(
+                url=self.token_service_url,
+                app_id=settings.SCHWAB_TOKEN_SERVICE_APP_ID,
+                timeout=settings.SCHWAB_TOKEN_SERVICE_TIMEOUT_SECONDS,
+                margin_seconds=settings.SCHWAB_TOKEN_REFRESH_MARGIN_SECONDS,
+                probe_seconds=settings.SCHWAB_TOKEN_SERVICE_PROBE_SECONDS,
+                api_key_loader=self._load_service_api_key,
+                on_reauth_required=self._on_remote_reauth_required,
+                on_recovered=self._on_remote_recovered,
+            )
+        return self._remote
 
     def _cleanup_temp_token_file(self) -> None:
         if self._temp_token_path is None:
@@ -419,8 +474,12 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
     async def _get_client(self) -> Any:
         if self._paused:
             raise ProviderConnectionError(
-                "Schwab provider paused - re-authorization required"
+                f"{REAUTH_MESSAGE}."
+                if self._pause_reason == "reauth_required_remote"
+                else "Schwab provider paused - re-authorization required"
             )
+        if self.is_remote:
+            return await self._remote_session().get_client()
         if self._client is not None:
             return self._client
 
@@ -768,6 +827,13 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
             raise ProviderRateLimitedError(
                 "schwab", details={"status_code": status_code}
             )
+        if status_code in (_HTTP_UNAUTHORIZED, _HTTP_FORBIDDEN) and self.is_remote:
+            # The forced refresh and one retry already happened for a 401. Never
+            # pause or alert here: the token service owns the login.
+            raise ProviderConnectionError(
+                "Schwab rejected the access token from the token service.",
+                details={"status_code": status_code},
+            )
         if status_code in (_HTTP_UNAUTHORIZED, _HTTP_FORBIDDEN):
             was_initialized = self._mark_paused()
             if was_initialized:
@@ -784,6 +850,8 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
         )
 
     async def _fire_webhook(self, message: str) -> None:
+        if self.is_remote:
+            return
         webhook_url = await self._load_repository_credential("alert_webhook_url")
         if not webhook_url:
             return
@@ -880,7 +948,10 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
 
     def unpause(self) -> None:
         self._paused = False
+        self._pause_reason = None
         self._client = None
+        if self._remote is not None:
+            self._remote.drop_token()
         self._cleanup_temp_token_file()
 
     # ------------------------------------------------------------------
@@ -907,7 +978,8 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
                 }
 
             if response.status_code in (_HTTP_UNAUTHORIZED, _HTTP_FORBIDDEN):
-                self._mark_paused()
+                if not self.is_remote:
+                    self._mark_paused()
                 return {
                     "status_code": 401,
                     "success": False,
@@ -1446,6 +1518,10 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
 
     async def close(self) -> None:
         """Gracefully close the underlying schwab-py HTTP session."""
+        remote, self._remote = self._remote, None
+        if remote is not None:
+            await remote.aclose()
+            self._client = None
         if self._token_watcher_task is not None:
             self._token_watcher_task.cancel()
             try:
