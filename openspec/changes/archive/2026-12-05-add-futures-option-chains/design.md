@@ -5,7 +5,7 @@
   - `ES` (CME) lists `FOP` with daily, weekly, monthly and quarterly expiries and several trading classes per date (`ES`, `EW`, `EW1`–`EW4`, `E1A`…`E5B`), multiplier 50.
   - `CL` (NYMEX) lists `LO` monthly and several weekly classes. The regular `LO` options expiring 2026-12-16 are written on the January 2027 future, multiplier 1000.
   - Snapshots return delayed bid/ask, last, IV, Greeks and open interest.
-- **Stakeholders:** VisioTrade, which wants futures-option analytics (GEX, IV, candidates) from a Schwab futures watchlist.
+- **Stakeholders:** the client, which wants futures-option analytics (GEX, IV, candidates) from a Schwab futures watchlist.
 
 ## Goals / Non-Goals
 
@@ -58,7 +58,7 @@
 
 ## Migration Plan
 
-The change is additive. Deploy MDH with the new support set and fields, then bump the OpenAPI minor version. Rollback means redeploying the previous version. Cached `fopconid` keys are harmless and expire on their own. VisioTrade adopts the change in a separate change after this one ships.
+The change is additive. Deploy MDH with the new support set and fields, then bump the OpenAPI minor version. Rollback means redeploying the previous version. Cached `fopconid` keys are harmless and expire on their own. The client adopts the change in a separate change after this one ships.
 
 ## Open Questions
 

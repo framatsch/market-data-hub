@@ -75,7 +75,7 @@ Independent job `api-contract` on `ubuntu-latest` with `if: "!startsWith(github.
 
 ### 5. Consumer convention
 
-`AGENTS.md` records: a REST `BREAKING` changelog entry names the affected route and the required change in VisioTrade and TradeSensei (or states "no change needed"). The script does not enforce this wording.
+`AGENTS.md` records: a REST `BREAKING` changelog entry names the affected route and the required change in the API consumers (or states "no change needed"). The script does not enforce this wording.
 
 ## Risks / Trade-offs
 

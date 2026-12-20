@@ -59,7 +59,7 @@ Same mapping as the other Financial Datasets endpoints: 401/402 → `PROVIDER_NO
 
 ## Risks / Trade-offs
 
-- **Only 10 articles** → wide date ranges return little. Acceptable for "recent news" use in TradeSensei/VisioTrade; Finnhub stays the provider for depth.
+- **Only 10 articles** → wide date ranges return little. Acceptable for "recent news" use in the API consumers; Finnhub stays the provider for depth.
 - **Day-level output** → the mapper keeps the date-only contract even when an upstream timestamp is available. Articles for the same UTC day are ordered as delivered. Clients needing an intraday timestamp should use Finnhub.
 - **Schema says `ticker` optional, docs say required** → MDH always sends `ticker`, so both readings are satisfied.
 

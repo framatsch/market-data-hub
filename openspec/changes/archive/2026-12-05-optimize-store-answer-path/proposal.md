@@ -2,7 +2,7 @@
 
 The acceptance of `optimize-data-latency-observability` (1.10.0-rc.1, 2026-12-01/02) left two costs on the hot path that the CPU-limit fix did not remove:
 
-1. **Serialisation.** Every JSON answer of a cached data route is encoded twice with FastAPI's pure-Python `jsonable_encoder`: once for the HTTP response and once more in `MdhJsonCoder.encode` for the Redis SET. For one `prices:history` answer with 430 daily bars this is 2 × 15 ms CPU (local benchmark) against 2 × 1.4 ms with pydantic-core. At a 1-core limit this is about half the CPU of a store answer and caps throughput in VisioTrade bursts.
+1. **Serialisation.** Every JSON answer of a cached data route is encoded twice with FastAPI's pure-Python `jsonable_encoder`: once for the HTTP response and once more in `MdhJsonCoder.encode` for the Redis SET. For one `prices:history` answer with 430 daily bars this is 2 × 15 ms CPU (local benchmark) against 2 × 1.4 ms with pydantic-core. At a 1-core limit this is about half the CPU of a store answer and caps throughput in the client bursts.
 2. **First request of the day.** `volatility:stats` blocked on LSEG in 77 of 77 first requests of 2026-12-02 (history store result `tail_sync`, LSEG `get_implied_volatility_history` mean 1.29 s, request p95 4.4 s), because yesterday's closed IV point was not yet stored. Daily price series did not block that day only because a diagnosis load after the close (22:00 UTC) had synchronised all 88 series by chance.
 
 ## What Changes
@@ -25,5 +25,5 @@ The acceptance of `optimize-data-latency-observability` (1.10.0-rc.1, 2026-12-01
 - Code: `app/cache.py` (`MdhJsonCoder`, `cache` decorator), `app/response_meta.py` (`envelope`), data routes returning envelopes, `app/store/sync.py` and a new `app/store/warmup.py`, lifespan in `app/main.py`, `app/config.py`, `app/observability/metrics.py`.
 - Settings: `HISTORY_STORE_WARMUP_ENABLED`, `HISTORY_STORE_WARMUP_AT_ET` (replaces `HISTORY_STORE_WARMUP_AT_UTC` of 1.10.0), `HISTORY_STORE_WARMUP_LOOKBACK_DAYS`.
 - Providers: extra Schwab and LSEG calls once per day per recently used series, after the close (free for Schwab; LSEG within the existing entitlement). No EarningsAPI calls.
-- Clients: no API change (VisioTrade, TradeSensei). Cached entries written before the release stay readable.
+- Clients: no API change. Cached entries written before the release stay readable.
 - Acceptance: measured with the `mdh-perf-review` skill against the baseline promoted by `optimize-data-latency-observability`.

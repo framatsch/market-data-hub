@@ -1,6 +1,6 @@
 ## Why
 
-Financial Datasets is already enabled for prices, company facts and earnings history, and its API also offers company news (`GET /news`, docs `https://docs.financialdatasets.ai/api/news/company`). Today `GET /companies/{symbol}/news` and the MCP tool `get_company_news` can only use Finnhub, IBKR or the mock provider. Adding news to the existing Financial Datasets provider gives TradeSensei and VisioTrade a second news source on the same key and pay-per-request credit (USD 0.02 per request), with no additional subscription.
+Financial Datasets is already enabled for prices, company facts and earnings history, and its API also offers company news (`GET /news`, docs `https://docs.financialdatasets.ai/api/news/company`). Today `GET /companies/{symbol}/news` and the MCP tool `get_company_news` can only use Finnhub, IBKR or the mock provider. Adding news to the existing Financial Datasets provider gives the API consumers a second news source on the same key and pay-per-request credit (USD 0.02 per request), with no additional subscription.
 
 ## What Changes
 

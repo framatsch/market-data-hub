@@ -35,7 +35,7 @@ Measured in production (pod log, 14–16 November 2026): 39 successful daily-his
 
 ### D1: PostgreSQL with SQLAlchemy 2 async, asyncpg and Alembic
 
-The same stack as VisioTrade and TradeSensei, so migrations, test fixtures and operations follow one pattern. `DATABASE_URL` is optional: unset or empty means the store is disabled and no database code runs. This keeps the local setup free of PostgreSQL and makes the disabled mode the same code path as the fail-open path of D10. A database that is configured but unreachable does not stop the start (D10). Migrations run at startup under a PostgreSQL advisory lock (`HISTORY_STORE_MIGRATE_ON_STARTUP`, default `true`), so two replicas starting together migrate once.
+The same stack as the API consumers, so migrations, test fixtures and operations follow one pattern. `DATABASE_URL` is optional: unset or empty means the store is disabled and no database code runs. This keeps the local setup free of PostgreSQL and makes the disabled mode the same code path as the fail-open path of D10. A database that is configured but unreachable does not stop the start (D10). Migrations run at startup under a PostgreSQL advisory lock (`HISTORY_STORE_MIGRATE_ON_STARTUP`, default `true`), so two replicas starting together migrate once.
 
 *Alternatives:* SQLite next to `keys.db` (no second replica possible, file on a pod volume, weak concurrent writes); keeping history in Redis with a long TTL (it is an LRU cache with a memory cap, entries are whole responses, no partial reads).
 
@@ -99,7 +99,7 @@ The overlap is counted in bars, not days, so it means the same for every interva
 
 ### D6: IV statistics from stored points
 
-`get_implied_volatility_stats` ensures coverage for its window (same start formula as today: `window × 365 / 252 + 14` calendar days), runs the tail rule of D4, then computes `current`, `min`, `max`, IV Rank and IV Percentile from stored points with the existing `_iv_statistics`. The result is identical to today's for identical points. `window_end` already tells a client which day `current` is from; VisioTrade marks a rank as stale when `window_end` is older than 7 days.
+`get_implied_volatility_stats` ensures coverage for its window (same start formula as today: `window × 365 / 252 + 14` calendar days), runs the tail rule of D4, then computes `current`, `min`, `max`, IV Rank and IV Percentile from stored points with the existing `_iv_statistics`. The result is identical to today's for identical points. `window_end` already tells a client which day `current` is from; the client marks a rank as stale when `window_end` is older than 7 days.
 
 ### D7: Stale serving instead of an error
 
@@ -119,7 +119,7 @@ If the store cannot cover the range, the provider error is returned as today. En
 
 ### D9: Day-granular response-cache keys
 
-For `prices:history` with a daily-or-longer interval, the key builder reduces `start` and `end` to their UTC date (`volatility:history` already takes dates). The price service selects stored daily and weekly bars by date, inclusive on both ends, so equal keys mean equal results. A client that sends `start = now − 620 days` with microseconds (VisioTrade did until its fix of 16 November 2026) then hits the cache.
+For `prices:history` with a daily-or-longer interval, the key builder reduces `start` and `end` to their UTC date (`volatility:history` already takes dates). The price service selects stored daily and weekly bars by date, inclusive on both ends, so equal keys mean equal results. A client that sends `start = now − 620 days` with microseconds (the client did until its fix of 16 November 2026) then hits the cache.
 
 This changes one edge: a `start` with a time later than the first bar's start instant used to exclude that bar and now includes it.
 

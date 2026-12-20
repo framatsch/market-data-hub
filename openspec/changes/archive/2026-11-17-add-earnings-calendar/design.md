@@ -1,6 +1,6 @@
 ## Context
 
-MDH has no earnings data. `CompanyProfile` holds name, exchange, sector and employees; news articles carry a keyword-based `category=earnings`. The consumer that needs earnings is VisioTrade:
+MDH has no earnings data. `CompanyProfile` holds name, exchange, sector and employees; news articles carry a keyword-based `category=earnings`. The consumer that needs earnings is the client:
 
 - `GET /api/v1/watchlists/{id}/overview` returns `earningsDate`, `daysToEarnings` per row and `earningsSource` (`Literal["unavailable"]`) for up to 25 symbols; the spec requires that no estimated dates are returned.
 - The Premium Put/Call Credit Spread filters (DTE 35–50) say that earnings are not checked.
@@ -101,7 +101,7 @@ Two methods because providers split the data this way: an upcoming calendar that
 | `provider` | str | provider that delivered the event |
 | `updated_at` | datetime | when MDH last received this event |
 
-VisioTrade's rule "never estimated" is a client decision on `date_status`; MDH delivers the information and does not decide.
+The client's rule "never estimated" is a client decision on `date_status`; MDH delivers the information and does not decide.
 
 ### D3: Alpha Vantage requests
 
@@ -159,7 +159,7 @@ Keys `mdh:earnings:calendar:…`, `mdh:earnings:next:…`, `mdh:companies:earnin
 
 ### D11a: Alpha Vantage prices
 
-`native_intervals = {1d, 1w}`, `price_sec_types = price_history_sec_types = {stock, etf}`. Daily bars come from the compact `TIME_SERIES_DAILY` (latest 100 trading days): a longer range returns what exists, and with the history store enabled the stored series grows with every tail synchronisation, so the window widens over time. Weekly bars come from `TIME_SERIES_WEEKLY` with full history; the running week's row is dated with its latest day and is mapped to the canonical week bucket like other providers' weekly bars. The last price is the end-of-day `GLOBAL_QUOTE` with the close of `latest trading day` as its time. Bars are unadjusted; the admin provider details state `price_adjustment: "none"` and MDH does not adjust. Prices and earnings share one budget of 25 requests per day, so Alpha Vantage is meant as an explicitly requested or fallback price provider, not as the default for VisioTrade's daily scans.
+`native_intervals = {1d, 1w}`, `price_sec_types = price_history_sec_types = {stock, etf}`. Daily bars come from the compact `TIME_SERIES_DAILY` (latest 100 trading days): a longer range returns what exists, and with the history store enabled the stored series grows with every tail synchronisation, so the window widens over time. Weekly bars come from `TIME_SERIES_WEEKLY` with full history; the running week's row is dated with its latest day and is mapped to the canonical week bucket like other providers' weekly bars. The last price is the end-of-day `GLOBAL_QUOTE` with the close of `latest trading day` as its time. Bars are unadjusted; the admin provider details state `price_adjustment: "none"` and MDH does not adjust. Prices and earnings share one budget of 25 requests per day, so Alpha Vantage is meant as an explicitly requested or fallback price provider, not as the default for the client's daily scans.
 
 *Alternatives:* deriving `1d` from weekly bars (impossible); adjusting with split data from another source (premium data or a second provider for a free fallback — not worth it).
 
@@ -174,7 +174,7 @@ Pay per request (USD 0.02), one budget for all its capabilities, default 1,000 r
 ## Risks / Trade-offs
 
 - [Free tier limit changes or the key is throttled earlier than the local budget] → only explicit daily-quota notices set the day counter to the budget (D7); burst throttles use pacing and bounded retry; calendar requests are one per day, so `next` keeps working from the store.
-- [Alpha Vantage gives no confirmation flag] → `date_status` is `unknown` for upcoming events; the field stays in the model for providers that have one. VisioTrade decides whether to show unconfirmed dates.
+- [Alpha Vantage gives no confirmation flag] → `date_status` is `unknown` for upcoming events; the field stays in the model for providers that have one. The client decides whether to show unconfirmed dates.
 - [Calendar dates move between daily refreshes] → refresh every 24 h replaces calendar rows; data age is visible in `meta.data_as_of`.
 - [History backfill of a large watchlist takes several days on the free tier] → `next` does not depend on history; `meta.symbols[].history = pending` makes the gap visible.
 - [Free-tier terms (personal use)] → acceptable for the current deployment; the provider is replaceable behind the capability.

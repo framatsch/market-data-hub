@@ -103,7 +103,7 @@ Baseline: 28/34.
 
 ## Finding: Schwab per-minute pacer rejects bursts
 
-- Two VisioTrade bursts (14:30–14:33 and 18:55–18:59 UTC). Schwab: ~340 success,
+- Two the client bursts (14:30–14:33 and 18:55–18:59 UTC). Schwab: ~340 success,
   **306 `rate_limited`** (44 + 262), rejected after 2–5 ms without an upstream call.
   Clients get `503 PROVIDER_TIMEOUT`; 257 data requests failed (254 `options:chain`,
   3 `prices:history`), 46 history reads were served `stale`, 3 background
@@ -115,14 +115,14 @@ Baseline: 28/34.
   only) served up to **174 Schwab calls per minute** in the 3 days before the
   deploy with **0** rate-limit events (no HTTP 429). This answers the design
   open question in part: Schwab did not return 429 at up to 174/min.
-- Fast rejection makes VisioTrade fire its next request immediately, which inflates
+- Fast rejection makes the client fire its next request immediately, which inflates
   the arrival rate (244 rejections within 15 s at 18:56:30).
 - **Fix**: Admin-config override `rate_limit_per_min=0` for Schwab via
   `PUT /api/admin/schwab/config` at **2026-12-01T19:49:00Z** (no deploy; provider
   stayed `healthy`, per-second limit 5 and 2 s wait unchanged). The code default
   `SCHWAB_RATE_LIMIT_PER_MIN` is 0 from the next release on.
 - Remaining risk: the per-second pacer still rejects callers whose slot is more than
-  2 s away (more than ≈ 10 queued calls). Task 9 shows whether VisioTrade bursts
+  2 s away (more than ≈ 10 queued calls). Task 9 shows whether the client bursts
   stay inside that; if not, raise `rate_limit_max_wait_seconds` in the Admin UI.
 
 ## Acceptance window (tasks 8.3, 9)
@@ -221,7 +221,7 @@ window. Candidate: `doc/perf/runs/2026-12-03T2100Z-390m.json` (not versioned).
 Comparison: `scripts/perf_compare.py doc/perf/baselines/2026-11-30T1805Z-24h.json
 <candidate> --targets`.
 
-Traffic: 1228 data requests in 9 active minutes (three VisioTrade bursts around
+Traffic: 1228 data requests in 9 active minutes (three the client bursts around
 14:30, 16:10 and 19:44), peak 4.03 req/s.
 
 | Target | Goal | Baseline | 2026-12-03 | Result | Note |
@@ -266,7 +266,7 @@ Causes of the FAIL rows:
    the background share remains and is not request latency.
 3. **Hit ratios of `companies:profile` and `volatility:stats`.** No change of
    `app/cache.py`, `routes_companies.py` or `routes_volatility.py` since `v1.9.0`.
-   VisioTrade loads each profile once per day (bursts around 19:45 on 12-01, 12-02
+   The client loads each profile once per day (bursts around 19:45 on 12-01, 12-02
    and 12-03), just past the 24 h TTL; `volatility:stats` has a 900 s TTL in the
    session and the bursts are more than 15 minutes apart. The baseline burst
    (Mon 2026-11-30, 14:00–15:00) was served from entries kept over the weekend

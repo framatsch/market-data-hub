@@ -1,10 +1,10 @@
 ## Why
 
-Daily candles and daily implied-volatility points of a closed trading day never change again, yet MDH keeps them only in the Redis response cache, where an entry is one whole response under one query string. Every expiry therefore reloads the complete range from the provider (620 days of bars per symbol for VisioTrade, about 380 days of IV history for every IV Rank). The production log of 14–16 November 2026 shows the cost: 39 daily-history requests with a median of 0.7 s and up to 1.8 s each, three of them rejected with 503 by the Schwab rate limiter during one burst, and IV Rank requests that took 1.75 s when the IB Gateway answered and 12 s until a 503 when it did not. A durable store for closed days makes these requests independent of the provider for everything except the newest day, and lets IV Rank be answered while a provider is down.
+Daily candles and daily implied-volatility points of a closed trading day never change again, yet MDH keeps them only in the Redis response cache, where an entry is one whole response under one query string. Every expiry therefore reloads the complete range from the provider (620 days of bars per symbol for the client, about 380 days of IV history for every IV Rank). The production log of 14–16 November 2026 shows the cost: 39 daily-history requests with a median of 0.7 s and up to 1.8 s each, three of them rejected with 503 by the Schwab rate limiter during one burst, and IV Rank requests that took 1.75 s when the IB Gateway answered and 12 s until a 503 when it did not. A durable store for closed days makes these requests independent of the provider for everything except the newest day, and lets IV Rank be answered while a provider is down.
 
 The same holds for weekly, four-hour and hourly bars that chart clients load: a closed bar does not change, and providers limit how far back intraday bars reach, so a store also keeps bars a provider no longer delivers. Which of these intervals are worth storing differs per provider, so it is a setting.
 
-Clients also cannot tell how old the data in a response is: a cache hit looks exactly like a live answer. VisioTrade stamps chains with its own request time, so its "as of" can be up to one cache lifetime wrong.
+Clients also cannot tell how old the data in a response is: a cache hit looks exactly like a live answer. The client stamps chains with its own request time, so its "as of" can be up to one cache lifetime wrong.
 
 ## What Changes
 

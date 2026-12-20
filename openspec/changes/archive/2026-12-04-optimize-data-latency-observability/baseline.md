@@ -9,7 +9,7 @@
 | Raw data | `baseline/2026-11-30T1805Z-victoriametrics-{24h,7d}.json` (every value with its exact query), collector `baseline/collect_baseline.py <base-url> <window>`. |
 | Dashboard snapshot | `baseline/dashboard-mdh-data-sources-before.json` (deployed version as of 2026-11-30; identical to the initial `doc/observability/mdh-dashboard.json`). |
 | App version | 1.9.0, pod `market-data-hub-6d6c575476-9qnqg` (uptime 37 h, no restarts). |
-| Traffic profile | 833 data requests, **17 active minutes** out of ~600; average 0.0096 req/s, max 1-minute rate **6.18 req/s**. Channel `http` only (VisioTrade bursts at 10:07, 14:12, 14:32, 15:32, 15:52, 15:57, 16:22, 17:47 UTC). |
+| Traffic profile | 833 data requests, **17 active minutes** out of ~600; average 0.0096 req/s, max 1-minute rate **6.18 req/s**. Channel `http` only (the client bursts at 10:07, 14:12, 14:32, 15:32, 15:52, 15:57, 16:22, 17:47 UTC). |
 
 > **Comparability note**: VictoriaMetrics `increase()` does not extrapolate; Prometheus values for the same queries are 3–5 % different (e.g. `postgres` 34.0 vs 54.0 requests because Prometheus started from the first scraped sample). Always compare against the **same datasource** (VictoriaMetrics).
 >

@@ -37,7 +37,7 @@ No fiscal period end, no currency, no confirmation flag in either endpoint.
 ## Goals / Non-Goals
 
 **Goals:**
-- Upcoming report dates for VisioTrade's watchlist without a subscription.
+- Upcoming report dates for the client's watchlist without a subscription.
 - Near-term dates and fresh actuals for every symbol at a cost independent of the watchlist size.
 - Stay inside 100 requests per day and 1,000 per month for a watchlist of about 100 stocks.
 - Let clients ask for upcoming or reported events only.
@@ -91,7 +91,7 @@ and it is not in the retry pause. Only rule 1 depends on what the request needs;
 
 A stock with a known next date is never resynchronised per symbol for its age: a move of that date is caught by the day-calendar window (the new date's day sync deletes the old event, a removed event invalidates the symbol). The per-symbol endpoint is therefore needed about once per quarter and symbol, plus weekly checks while a company has not announced its next date.
 
-Budget for 100 symbols: about 100 requests for the first synchronisation (one day); afterwards about 100 per quarter after the reports (≈ 35 per month) plus the weekly checks for symbols without an announced date (task 0.2 records whether EarningsAPI lists the next date right after a report; if it does, these checks almost vanish; at most ≈ 130 per month), plus about 110 day-calendar requests: about 150–280 per month. Consumers (VisioTrade, TradeSensei) may call MDH as often as they like; upstream requests depend only on these rules.
+Budget for 100 symbols: about 100 requests for the first synchronisation (one day); afterwards about 100 per quarter after the reports (≈ 35 per month) plus the weekly checks for symbols without an announced date (task 0.2 records whether EarningsAPI lists the next date right after a report; if it does, these checks almost vanish; at most ≈ 130 per month), plus about 110 day-calendar requests: about 150–280 per month. Consumers may call MDH as often as they like; upstream requests depend only on these rules.
 
 *Alternative*: a blanket weekly per-symbol resync (≈ 430 requests per month for 100 symbols). Rejected: the day window already catches moves. *Alternative*: per-symbol only (no day calendar). Rejected: date moves in the last days before a report go unnoticed for up to 7 days, and every report needs an extra per-symbol request for the actuals.
 
@@ -141,7 +141,7 @@ Share classes are sent and parsed in the notation verified in task 0.1 (`BRK.B` 
 
 Two system defaults, `default_earnings_upcoming_provider` and `default_earnings_history_provider`, replace `default_earnings_provider` (migrated once, still accepted as shorthand in the PUT). `/earnings/next` and `kind=upcoming` use the upcoming role, `kind=reported` the history role, `kind=all` both: unreported events only from the upcoming provider, reported events only from the history provider. The split is by the event's state, so the two sources never describe the same event twice, except on the report day itself (announced date vs. SEC filing date); an unreported event is dropped when the history provider has a reported event of the same symbol within 7 days. Every event keeps its `provider`; a composed response sets `meta.providers`. With one provider for both roles nothing changes. An explicit `provider` serves only the roles it implements.
 
-The catalog publishes `available.earnings_upcoming`, `available.earnings_history`, `defaults.earnings_upcoming`, `defaults.earnings_history` and `defaults.earnings` (= upcoming default, currently missing). This fixes the reported VisioTrade error at its cause: VisioTrade validates its forward setting against `earnings_upcoming`, and a history-only provider such as Financial Datasets can still serve the history role (exact SEC filing times) without being asked for dates it cannot deliver.
+The catalog publishes `available.earnings_upcoming`, `available.earnings_history`, `defaults.earnings_upcoming`, `defaults.earnings_history` and `defaults.earnings` (= upcoming default, currently missing). This fixes the reported error at its cause: the client validates its forward setting against `earnings_upcoming`, and a history-only provider such as Financial Datasets can still serve the history role (exact SEC filing times) without being asked for dates it cannot deliver.
 
 *Alternative*: never combine providers, one default for both roles. Rejected after review with the user: it contradicts the capability-per-interface concept of MDH and forces the history role onto whichever provider delivers dates. The earlier concerns (different date sources, reconciliation) are handled by splitting by event state and the report-day rule.
 
@@ -161,7 +161,7 @@ Verification happens on a local deployment (task 5.4). Production rollout is an 
 
 1. Deploy the version with the migration (additive columns).
 2. In the Admin UI of `market-data-hub.framas.cloud`: store the `api_key` for `earningsapi`, enable it, test the connection, set `default_earnings_upcoming_provider = earningsapi` and `default_earnings_history_provider` (`earningsapi`, or `financialdatasets` for SEC filing times).
-3. Verify `GET /earnings/next?symbols=ADI,AAPL,SPY` and VisioTrade's watchlist; check usage after the first day.
+3. Verify `GET /earnings/next?symbols=ADI,AAPL,SPY` and the client's watchlist; check usage after the first day.
 
 Rollback: disable the provider and reset the default; the new columns stay unused.
 
@@ -185,4 +185,4 @@ Rollback: disable the provider and reset the default; the new columns stay unuse
 - Error bodies and status codes for invalid key, unknown symbol, per-minute limit and exhausted quota (task 0.1).
 - Share-class notation in both endpoints (task 0.1).
 - How far ahead the day calendar is populated (task 0.1); the window size follows from it.
-- ~~Whether VisioTrade's "forward earnings" means upcoming report events (covered by `kind=upcoming` and `/earnings/next`) or forward EPS consensus (not covered).~~ Upcoming report events; VisioTrade adopts `earnings_upcoming` (D10).
+- ~~Whether the client's "forward earnings" means upcoming report events (covered by `kind=upcoming` and `/earnings/next`) or forward EPS consensus (not covered).~~ Upcoming report events; the client adopts `earnings_upcoming` (D10).

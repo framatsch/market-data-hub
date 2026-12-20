@@ -69,7 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deployment
 
 - Clear the `options_chain` cache scope once after deployment: pre-change responses may contain only one root and omit `option_root`, and market-closed cache extension can keep them until the next open.
-- VisioTrade currently collapses options by strike and side in GEX repricing; its root-aware migration is a separate follow-up. Do not claim SPX/SPXW GEX correctness in VisioTrade until that calculation is updated. No direct MDH option-chain/CSV consumer was found in TradeSensei's current default branch.
+- The client currently collapses options by strike and side in GEX repricing; its root-aware migration is a separate follow-up. Do not claim SPX/SPXW GEX correctness in the client until that calculation is updated. No direct MDH option-chain/CSV consumer was found in TradeSensei's current default branch.
 
 ## [1.12.1] - 2026-12-06
 
@@ -124,14 +124,14 @@ First stable release of the 1.10 line. It consolidates `1.10.0-rc.1`, `1.10.0-rc
 - A history request that needs no provider call takes one read transaction and no write transaction (previously 2–5 transactions, including a write on every request). After a provider step the series coverage is taken from the written values.
 - Daily `X-Data-Source` of revalidated series changes from `postgres+provider` to `postgres`. Clients need no change.
 - Cached JSON data answers are encoded once with pydantic-core; the same bytes are the HTTP body and the Redis entry, and a cache hit returns them without decoding. The JSON is unchanged (Decimal values stay strings, timestamps keep `Z`); only whitespace is more compact. Redis stores responses as a header line plus the raw body instead of base64; entries of older releases stay readable. Routes with a per-request `post` hook (`earnings:next`) and CSV keep the previous path.
-- Schwab pacer: `SCHWAB_RATE_LIMIT_PER_MIN` defaults to `0` (per-minute window off). Schwab had accepted up to 174 calls per minute without HTTP 429, while a limit of 110 rejected 306 calls of two VisioTrade bursts (`503 PROVIDER_TIMEOUT`, `rate_limited`). The window can still be set in the Admin UI.
+- Schwab pacer: `SCHWAB_RATE_LIMIT_PER_MIN` defaults to `0` (per-minute window off). Schwab had accepted up to 174 calls per minute without HTTP 429, while a limit of 110 rejected 306 calls of two client bursts (`503 PROVIDER_TIMEOUT`, `rate_limited`). The window can still be set in the Admin UI.
 - `doc/perf/queries.yaml`: `loki_request_completed_count` counts only successful data-request events (data routes, `status_code < 400`, MCP `status="ok"`), the population of `mdh_data_requests_total`.
 - Performance baseline: `doc/perf/baselines/CURRENT` names `2026-12-03T2100Z-390m.json`, the US session of 2026-12-03 on `1.10.0-rc.2`. Compared with the 2026-11-30 baseline: `prices:history` mean 1.06 s → 0.28 s and p95 2.23 s → 0.81 s, `postgres` p95 0.60 s → 0.15 s, DB read p95 208 ms → 30 ms, provider error ratio 2.45 % → 0.63 %, Loki and metrics count the same 1228 requests, all 36 dashboard panels have data. Accepted deviations from the acceptance targets: `postgres+provider` share 35.5 % and p95 2.67 s (first request of a series per day blocks on the provider; follow-up change `optimize-store-answer-path`), store transactions per store answer 3.9 (includes background revalidations), Redis hit ratios of `companies:profile` and `volatility:stats` (request pattern against the TTLs, no code change).
 - OpenSpec change `optimize-data-latency-observability` archived; its delta specs are merged into `openspec/specs/`.
 
 ### Fixed
 
-- History store: background revalidations are bounded per process (`HISTORY_STORE_REVALIDATE_CONCURRENCY`, default 2). A burst of store answers (VisioTrade loading ~80 daily series) started ~10 background Schwab calls per second, filled the pacer queue and got foreground option-chain calls rejected with `503 PROVIDER_TIMEOUT`.
+- History store: background revalidations are bounded per process (`HISTORY_STORE_REVALIDATE_CONCURRENCY`, default 2). A burst of store answers (the client loading ~80 daily series) started ~10 background Schwab calls per second, filled the pacer queue and got foreground option-chain calls rejected with `503 PROVIDER_TIMEOUT`.
 - History store: a background revalidation no longer holds the series lock while it waits for the provider, so requests for the same series keep being answered from the store; its result is discarded when a request synchronised the series meanwhile.
 - History store: a failed background revalidation sets `sync_failed_at` (retries are throttled) and never disables the store. With `HISTORY_STORE_REVALIDATE_IN_BACKGROUND=false` the forming IV day no longer makes the tail due, so the rollback switch restores the previous IV behaviour.
 - History store: daily and weekly series held two bars for one trading date when a load right after the close stored the bar stamped New York midnight and Schwab later returned it stamped Chicago midnight (211 dates in 86 series on 2026-12-04). Clients received two candles for the day and derived weekly/monthly bars counted the volume twice. A write now replaces other stamps of the same dates; migration `0005` removes the existing duplicates, keeping the latest stamp.
@@ -142,12 +142,12 @@ First stable release of the 1.10 line. It consolidates `1.10.0-rc.1`, `1.10.0-rc
 
 ### Fixed
 
-- History store: background revalidations are bounded per process (`HISTORY_STORE_REVALIDATE_CONCURRENCY`, default 2). A burst of store answers (VisioTrade loading ~80 daily series) started ~10 background Schwab calls per second, filled the pacer queue and got foreground option-chain calls rejected with `503 PROVIDER_TIMEOUT`.
+- History store: background revalidations are bounded per process (`HISTORY_STORE_REVALIDATE_CONCURRENCY`, default 2). A burst of store answers (the client loading ~80 daily series) started ~10 background Schwab calls per second, filled the pacer queue and got foreground option-chain calls rejected with `503 PROVIDER_TIMEOUT`.
 - History store: a background revalidation no longer holds the series lock while it waits for the provider, so requests for the same series keep being answered from the store; its result is discarded when a request synchronised the series meanwhile.
 
 ### Changed
 
-- Schwab pacer: `SCHWAB_RATE_LIMIT_PER_MIN` defaults to `0` (per-minute window off). With 110 the pacer rejected 306 calls of two VisioTrade bursts at once (`503 PROVIDER_TIMEOUT`, `rate_limited`), although Schwab had accepted up to 174 calls per minute without HTTP 429. The per-second limit (5) with the 2 s wait stays. The window can still be set in the Admin UI.
+- Schwab pacer: `SCHWAB_RATE_LIMIT_PER_MIN` defaults to `0` (per-minute window off). With 110 the pacer rejected 306 calls of two client bursts at once (`503 PROVIDER_TIMEOUT`, `rate_limited`), although Schwab had accepted up to 174 calls per minute without HTTP 429. The per-second limit (5) with the 2 s wait stays. The window can still be set in the Admin UI.
 - `doc/observability/mdh-dashboard.json`: annotation query "MDH deploys" (first appearance of each image in `kube_pod_container_info`), so deploy markers need no Grafana database state.
 - `doc/perf/queries.yaml`: `loki_request_completed_count` counts only successful data-request events (data routes, `status_code < 400`, MCP `status="ok"`), the population of `mdh_data_requests_total`. Deploy markers of 1.10.0-rc.1 set to 2026-12-01T06:23:16Z.
 

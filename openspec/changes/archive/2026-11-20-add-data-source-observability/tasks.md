@@ -1,4 +1,4 @@
-Priority order: groups 1–3 deliver the headers VisioTrade can read; 4 the metrics; 5 the logs; 6 MCP; 7 the dashboard handoff; 8 verification.
+Priority order: groups 1–3 deliver the headers the client can read; 4 the metrics; 5 the logs; 6 MCP; 7 the dashboard handoff; 8 verification.
 
 ## 1. Telemetry core (P1)
 
@@ -64,4 +64,4 @@ Priority order: groups 1–3 deliver the headers VisioTrade can read; 4 the metr
 - [x] 8.2 Overhead check: 1,000 cached chain requests with and without telemetry in a local benchmark; record the median difference in `design.md` (target below 0.1 ms)
 - [x] 8.3 Local smoke test against Docker Compose (Redis + PostgreSQL): one request per data source, inspect headers with `curl -i`, `/metrics` families and a log line
 - [x] 8.4 `CHANGELOG.md`, version bump (minor: additive headers and metrics), `openspec validate add-data-source-observability --strict`
-- [x] 8.5 Inform VisioTrade (separate change there): `Server-Timing`, `X-Data-Source`, `X-Data-Provider` and `X-Request-ID` are available in the local MDH 1.7.0 implementation; VisioTrade can send its trace ID as `X-Request-ID`. Handoff saved in the VisioTrade project and [documented here](../../../../doc/observability/visiotrade-handoff.md).
+- [x] 8.5 Inform the client (separate change there): `Server-Timing`, `X-Data-Source`, `X-Data-Provider` and `X-Request-ID` are available in the local MDH 1.7.0 implementation; the client can send its trace ID as `X-Request-ID`. Handoff saved in the client project and [documented here](../../../../doc/observability/client-handoff.md).

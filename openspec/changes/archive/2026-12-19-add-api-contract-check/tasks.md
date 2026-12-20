@@ -18,7 +18,7 @@
 
 ## 4. Docs and verification
 
-- [x] 4.1 `AGENTS.md`: commands (`tools/export_openapi.py`, `tools/check_api_breaking.py --base origin/main`), the CI line under "Docker / CI", and the convention that REST `BREAKING` entries name the required change in VisioTrade and TradeSensei
+- [x] 4.1 `AGENTS.md`: commands (`tools/export_openapi.py`, `tools/check_api_breaking.py --base origin/main`), the CI line under "Docker / CI", and the convention that REST `BREAKING` entries name the required change in the API consumers
 - [x] 4.2 `README.md`: short note on the public OpenAPI snapshot, severity overrides, and breaking-change gate
 - [x] 4.3 `CHANGELOG.md` `## [Unreleased]`: `Added` entry for the contract check
 - [x] 4.4 Local smoke test with the pinned real `oasdiff` binary: verify `option_root` removal inside `ResponseEnvelope` `anyOf` is caught, `PriceBar` field removal is caught, `BREAKING (config)` does not waive a REST break, and a new `BREAKING:` line acknowledges it

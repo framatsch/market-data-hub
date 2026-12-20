@@ -146,7 +146,7 @@ class Settings(BaseSettings):
     SCHWAB_RATE_LIMIT_PER_SEC: int = 5  # Pacer limit per second
     # Pacer limit per minute; 0 = off. Schwab documents ~120/min, but bursts of
     # 174/min went through without a 429, and a per-minute window turns every
-    # VisioTrade burst into immediate rejections (acceptance 2026-12-01).
+    # The client burst into immediate rejections (acceptance 2026-12-01).
     SCHWAB_RATE_LIMIT_PER_MIN: int = 0
     # Max seconds a call waits for a free pacer slot; 0 = reject immediately
     SCHWAB_RATE_LIMIT_MAX_WAIT_SECONDS: float = 2.0

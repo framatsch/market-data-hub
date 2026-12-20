@@ -14,7 +14,7 @@ Findings of the acceptance of `optimize-data-latency-observability` (see its `RE
   Correction (2026-12-04, before implementation): the outputs do **not** differ. With pydantic 2 `jsonable_encoder` calls `model_dump(mode="json")` first, so `Decimal` is already a JSON **string** today (`"close":"716.7"` in the live answer of 1.10.0-rc.2) and datetimes end in `Z`. The 13 ms difference is the pure-Python walk over the dumped dict, not a different format.
 - Live store of 2026-12-04: 211 trading dates in 86 Schwab daily series hold **two** bars, one stamped New York midnight (05:00Z, written by a load shortly after the close, lower volume) and one stamped Chicago midnight (06:00Z, the final bar Schwab returns from the next day on). `upsert_bars` resolves conflicts on `(series_id, bar_start)`, so both rows stay; clients receive two candles for the day and derived weekly/monthly bars count the volume twice. Every affected date had a load after the close; an after-close warm-up would add one duplicate per series and day.
 - `volatility:stats`: history store result `tail_sync` on every first request per symbol and day (77/77 on 2026-12-02); LSEG IV history mean 1.29 s. `prices` daily series had no blocking request that day because a load test after the close had synchronised them.
-- VisioTrade requests ~80 series per watchlist load with up to 3 concurrent requests.
+- The client requests ~80 series per watchlist load with up to 3 concurrent requests.
 
 ## Goals / Non-Goals
 
@@ -56,7 +56,7 @@ Findings of the acceptance of `optimize-data-latency-observability` (see its `RE
 
 ## Risks / Trade-offs
 
-- [Output drift in S1] → contract test per route; release as RC with a VisioTrade smoke test.
+- [Output drift in S1] → contract test per route; release as RC with a client smoke test.
 - [S3 deletes the wrong variant] → the provider's newest answer always wins in the write path; the migration keeps the later stamp, and the next tail sync rewrites the overlap bars from the provider anyway.
 - [Cached entries of the old format] → `MdhJsonCoder.decode` already reads both forms (plain JSON and `_mdh_response`); entries expire with their TTL.
 - [Warm-up load on providers] → bounded by the lookback, the revalidation semaphore and the pacer; runs once per trading day after the close; Schwab is free, LSEG within the entitlement; no EarningsAPI.

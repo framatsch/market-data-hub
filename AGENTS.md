@@ -133,7 +133,7 @@ curl http://localhost:8000/health
 
 CI (`.github/workflows/ci.yml`): `libopenblas-dev` → `uv sync` → `ruff check app/` → `pytest` → Docker build+push to GHCR on `main`, `develop`, `v*` tags. A separate stdlib-only job `api-contract` runs `tools/check_api_breaking.py` with a pinned, SHA-256-verified `oasdiff` (skipped on `v*` tags; `build-and-push` does not wait for it).
 
-**REST contract convention:** `openapi/openapi.json` is the committed public-only contract (admin routes excluded); a unit test fails when it is stale. A breaking change (removed/renamed field or parameter, newly required parameter) fails `api-contract` unless `## [Unreleased]` in `CHANGELOG.md` gains a new `BREAKING` line (unqualified, `⚠ Breaking`, `(api)` or `(rest)`; `(config)`, `(metrics)`, `(mcp)`, `(csv)`, `(ws)` do not count). Name the route and the required change in VisioTrade and TradeSensei (or "no change needed"); the script does not enforce this wording. CSV columns, MCP tools and WebSocket messages are not covered and need a manual judgement.
+**REST contract convention:** `openapi/openapi.json` is the committed public-only contract (admin routes excluded); a unit test fails when it is stale. A breaking change (removed/renamed field or parameter, newly required parameter) fails `api-contract` unless `## [Unreleased]` in `CHANGELOG.md` gains a new `BREAKING` line (unqualified, `⚠ Breaking`, `(api)` or `(rest)`; `(config)`, `(metrics)`, `(mcp)`, `(csv)`, `(ws)` do not count). Name the route and the required change in the API consumers (or "no change needed"); the script does not enforce this wording. CSV columns, MCP tools and WebSocket messages are not covered and need a manual judgement.
 
 ---
 

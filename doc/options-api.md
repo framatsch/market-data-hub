@@ -77,7 +77,7 @@ with identical dates and roots; Polygon is pending an options entitlement.
 
 ## Client compatibility
 
-VisioTrade's chain normalizer retains both contracts, but its GEX repricing
+The client's chain normalizer retains both contracts, but its GEX repricing
 currently indexes contracts by strike and option side. That calculation can
 overwrite one root when SPX and SPXW share both fields; a separate client
 migration is needed before asserting root-aware GEX results. A search of

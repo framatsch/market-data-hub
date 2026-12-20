@@ -1,6 +1,6 @@
 ## Why
 
-Consumers such as VisioTrade want to analyse options on futures (`/ES`, `/NQ`, `/CL`, `/GC`, …) the same way as equity and index options. MDH already serves futures prices (`F:ES`), but `GET /options/F:ES/chain` is rejected with HTTP 422 because the option-chain endpoint only accepts `stock`, `etf` and `index` underlyings. Schwab's Trader API offers no futures-option chains, but IBKR does. A check against the connected IBKR account on 2026-11-23 confirmed delayed bid/ask, IV, Greeks and open interest for ES (CME, multiplier 50) and CL (NYMEX, multiplier 1000) futures options. The gap is in the hub, not in the upstream data.
+Consumers want to analyse options on futures (`/ES`, `/NQ`, `/CL`, `/GC`, …) the same way as equity and index options. MDH already serves futures prices (`F:ES`), but `GET /options/F:ES/chain` is rejected with HTTP 422 because the option-chain endpoint only accepts `stock`, `etf` and `index` underlyings. Schwab's Trader API offers no futures-option chains, but IBKR does. A check against the connected IBKR account on 2026-11-23 confirmed delayed bid/ask, IV, Greeks and open interest for ES (CME, multiplier 50) and CL (NYMEX, multiplier 1000) futures options. The gap is in the hub, not in the upstream data.
 
 ## What Changes
 
@@ -26,5 +26,5 @@ Consumers such as VisioTrade want to analyse options on futures (`/ES`, `/NQ`, `
 - **API**: `GET /options/{symbol}/chain` accepts `F:<ROOT>` and the new `trading_class` parameter; `OptionChain` gains five optional fields (JSON and CSV). OpenAPI version bump (minor).
 - **Code**: `app/utils/symbols.py` (endpoint support set), `app/models/options.py`, options route/service, `app/providers/ibkr_web.py`, `app/providers/ibkr_web_contracts.py`, `app/providers/ibkr.py`, MCP option-chain tool schema, tests.
 - **Providers**: `ibkrweb` and `ibkr` (TWS). `schwab` and `polygon` are unchanged and keep 501 for `future`. TWS is currently offline, so the `ibkr` path is built against mocked `ib_insync` responses, and its live check follows once TWS is back.
-- **Consumers**: VisioTrade stores Schwab watchlist futures as `F:ESZ26`. It must request chains with the root (`F:ES`) plus expiry, and it must use `multiplier` and `underlying_price` instead of assuming 100 and a spot price. That is a separate VisioTrade change.
+- **Consumers**: The client stores Schwab watchlist futures as `F:ESZ26`. It must request chains with the root (`F:ES`) plus expiry, and it must use `multiplier` and `underlying_price` instead of assuming 100 and a spot price. That is a separate the client change.
 - **Market data**: with the current subscription, futures-option data is `DELAYED`. Real-time needs CME/NYMEX/COMEX/CBOT entitlements at IBKR; denials map to the existing entitlement errors.

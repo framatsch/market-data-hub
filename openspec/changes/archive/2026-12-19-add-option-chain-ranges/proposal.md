@@ -1,6 +1,6 @@
 ## Why
 
-Consumers such as VisioTrade scan for credit spreads in a DTE window (for example 30–60 days), but MDH currently offers only `GET /options/{symbol}/chain?expiry=<one date>`. Guessing expiries misses listed dates. A check on 2026-12-17 found a healthy Schwab SPY chain for 2027-01-29 (482 contracts, 403,729 open interest). MDH needs a complete expiration listing and a bounded range query; that date's actual series type must not be inferred from its calendar position.
+Consumers scan for credit spreads in a DTE window (for example 30–60 days), but MDH currently offers only `GET /options/{symbol}/chain?expiry=<one date>`. Guessing expiries misses listed dates. A check on 2026-12-17 found a healthy Schwab SPY chain for 2027-01-29 (482 contracts, 403,729 open interest). MDH needs a complete expiration listing and a bounded range query; that date's actual series type must not be inferred from its calendar position.
 
 ## What Changes
 
@@ -28,4 +28,4 @@ Consumers such as VisioTrade scan for credit spreads in a DTE window (for exampl
 - **API**: add `/options/{symbol}/chains` and `/options/{symbol}/expirations`; leave `/chain` response, parameters and cache behavior unchanged. Add MCP equivalents and a minor OpenAPI version bump.
 - **Code**: models, routes, service, provider base and four adapters, cache and policy, configuration, MCP, metrics and tests. No new holiday-calendar dependency: a reusable NYSE calendar belongs in a separate OpenSpec change and is not evidence of an option's series.
 - **Release checks**: verify Schwab and IBKR Web live, then test TWS after taking the deployment offline using operator instructions to be supplied later. Polygon's implementation and mocked contract/403 tests are required, but a key without options entitlement does not block the overall release; mark Polygon live validation pending until an entitled key is available.
-- **Consumers**: VisioTrade migration is separate: use `/chains` for bounded DTE scans, handle `unknown` series and optional partial responses, and use `/expirations` for pickers.
+- **Consumers**: The client migration is separate: use `/chains` for bounded DTE scans, handle `unknown` series and optional partial responses, and use `/expirations` for pickers.

@@ -1,7 +1,7 @@
 # api-contract-check Specification
 
 ## Purpose
-Guard the public REST contract consumed by VisioTrade and TradeSensei: typed OpenAPI response models, a committed deterministic public-only snapshot (`openapi/openapi.json`), and an `oasdiff`-based CI gate that fails on breaking changes unless `CHANGELOG.md` acknowledges them with a new REST-applicable `BREAKING` line.
+Guard the public REST contract consumed by the API consumers: typed OpenAPI response models, a committed deterministic public-only snapshot (`openapi/openapi.json`), and an `oasdiff`-based CI gate that fails on breaking changes unless `CHANGELOG.md` acknowledges them with a new REST-applicable `BREAKING` line.
 
 ## Requirements
 ### Requirement: Typed public REST OpenAPI schemas

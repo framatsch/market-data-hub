@@ -176,7 +176,7 @@ def run(base: str, repo: Path, oasdiff_arg: str | None) -> int:
     print(
         "FAIL: breaking REST changes found, but `## [Unreleased]` in CHANGELOG.md "
         "has no newly added REST-applicable BREAKING line.\n"
-        "Add e.g. `- **BREAKING:** <route>: <change>; VisioTrade: <required "
+        "Add e.g. `- **BREAKING:** <route>: <change>; client: <required "
         "change>; TradeSensei: <required change>`. Scoped entries such as "
         "`BREAKING (config)` do not count.",
         file=sys.stderr,

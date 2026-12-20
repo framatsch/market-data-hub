@@ -18,7 +18,7 @@ Release plan: releases A, B and C ship together as one release candidate (for ex
 - [x] 1.2 Test: emit `audit_log.info("request_completed", …)` while another thread holds `redirect_stdout(StringIO())`. Assert that the line reaches fd 1 (`capfd`) and is absent from the StringIO. Also assert delivery after `sys.stdout` was replaced permanently.
 - [x] 1.3 `app/providers/lseg.py`: add a `threading.Lock` with double-checked `needs_refresh` around session creation in `_get_session` (`:321-344`). Hold the lock during `_open_session` (`:469-486`).
 - [x] 1.4 Test: three threads call `_get_session` concurrently with a fake `rd.session`. Exactly one `_create_session` runs, and all three get the same session object.
-- [x] 1.5 *(acceptance)* Deploy, then check Loki: `sum(count_over_time({namespace="market-data-hub",container="app"} | json | event="request_completed" [1h]))` > 0 after the next VisioTrade burst. The ratio to `sum(increase(mdh_data_requests_total[1h]))` should be ≥ 0.95. (2026-12-01: 874 lines vs 601 data requests; same-population ratio 633/633, see README.)
+- [x] 1.5 *(acceptance)* Deploy, then check Loki: `sum(count_over_time({namespace="market-data-hub",container="app"} | json | event="request_completed" [1h]))` > 0 after the next the client burst. The ratio to `sum(increase(mdh_data_requests_total[1h]))` should be ≥ 0.95. (2026-12-01: 874 lines vs 601 data requests; same-population ratio 633/633, see README.)
 
 ## 2. Release A — route label, explicit zeros and HTTP groups (S1, S7, S9)
 
@@ -126,7 +126,7 @@ Ships with release A. Rolling it out to Grafana (overwriting the deployed dashbo
 
 - [x] 7.1 `uv run ruff check app/`, `python skills/lint_check.py --all`, `uv run mypy --strict app/`, `uv run pytest --maxfail=1 --disable-warnings`. Everything must be green before each release.
 - [x] 7.2 Update the CHANGELOG (done, under `[Unreleased]`). The version bump per release (`skills/bump_version.py` commits, tags and pushes) is left to the release step. Mark the label rename `endpoint` → `route`, `status="timeout"` → `rate_limited` and the bucket change as BREAKING (metrics).
-- [x] 7.3 Note on the VisioTrade side (memory: it reads `X-FastAPI-Cache`/`Server-Timing`): `X-Data-Source` shifts from `postgres+provider` to `postgres` for revalidated series. No client change is needed.
+- [x] 7.3 Note on the client side (memory: it reads `X-FastAPI-Cache`/`Server-Timing`): `X-Data-Source` shifts from `postgres+provider` to `postgres` for revalidated series. No client change is needed.
 
 ## 8. Post-deploy verification (via Grafana MCP) — acceptance gate
 

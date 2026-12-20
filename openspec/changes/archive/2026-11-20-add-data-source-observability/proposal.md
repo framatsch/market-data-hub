@@ -1,6 +1,6 @@
 ## Why
 
-MDH answers a market data request from one of three layers: the Redis response cache, the optional PostgreSQL history store (closed price bars, daily IV points, earnings events) or a live provider call. Clients cannot see which layer answered or where the time went. VisioTrade measures the whole MDH call (`mdhMs`) and reads `X-FastAPI-Cache` (`HIT`/`MISS`), but a miss that is answered from PostgreSQL in 15 ms and a miss that waits 1.8 s for Schwab look the same. On the MDH side, `/metrics` only has request totals per coarse endpoint group (`mdh_http_requests_total`, `mdh_http_request_duration_seconds`) and `mdh_history_store_reads_total`; the audit log line `request_completed` has neither the symbol nor any layer timing, and there is no request ID that links an MDH log line to a VisioTrade trace.
+MDH answers a market data request from one of three layers: the Redis response cache, the optional PostgreSQL history store (closed price bars, daily IV points, earnings events) or a live provider call. Clients cannot see which layer answered or where the time went. The client measures the whole MDH call (`mdhMs`) and reads `X-FastAPI-Cache` (`HIT`/`MISS`), but a miss that is answered from PostgreSQL in 15 ms and a miss that waits 1.8 s for Schwab look the same. On the MDH side, `/metrics` only has request totals per coarse endpoint group (`mdh_http_requests_total`, `mdh_http_request_duration_seconds`) and `mdh_history_store_reads_total`; the audit log line `request_completed` has neither the symbol nor any layer timing, and there is no request ID that links an MDH log line to a client trace.
 
 Without these numbers there is no basis for the next decisions: which data types should also be kept in PostgreSQL, which TTLs are too short, and whether request coalescing on MDH would pay off.
 
@@ -31,7 +31,7 @@ Without these numbers there is no basis for the next decisions: which data types
 ## Impact
 
 - **Code**: `app/observability/` (new `telemetry.py`; `metrics.py` new instruments; `middleware.py` headers, request ID, log fields), `app/cache.py` (Redis timing, cache status, TTL, concurrent-miss tracking), `app/store/engine.py` (`session_scope` timing with an operation name) and its call sites, `app/store/sync.py` and `app/services/*` (store result and data provider), `app/providers/base.py` (timed provider interface methods), `app/api/routes_*.py` (OpenAPI headers), `app/api/mcp.py` (per-tool telemetry), `app/main.py` (CORS `expose_headers`), `app/logging_config.py` (`request_id` in stdlib JSON logs).
-- **API**: additive response headers only; JSON and CSV bodies are unchanged. VisioTrade can read `Server-Timing` and `X-Data-Source` in its MDH client (change in the VisioTrade repository, not part of this change).
+- **API**: additive response headers only; JSON and CSV bodies are unchanged. The client can read `Server-Timing` and `X-Data-Source` in its MDH client (change in the client repository, not part of this change).
 - **Metrics**: about six new metric families; worst-case series budget in `design.md` (D9). Existing series are unchanged, so existing dashboards and alerts keep working.
 - **Logs**: `request_completed` lines of data routes grow by about 300 bytes.
 - **Dependencies**: none.

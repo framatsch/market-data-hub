@@ -1,6 +1,6 @@
 ## Why
 
-The MDH REST API has two consumers in other repositories: VisioTrade (server-side client) and TradeSensei. Neither has tests in this repository, so a change that removes a response field, renames a query parameter or makes a parameter required is only noticed when a consumer fails in production.
+The MDH REST API has two consumers in other repositories: a server-side client and TradeSensei. Neither has tests in this repository, so a change that removes a response field, renames a query parameter or makes a parameter required is only noticed when a consumer fails in production.
 
 The hub deliberately has no URL versioning (`/v1`): past REST breaks were semantic fixes (canonical symbols in 1.3.0, LSEG `15m` in 1.4.0) that every consumer had to receive anyway, and extensions are added additively. That only works if additive and breaking changes are reliably told apart. Today that depends on the author remembering to write a `BREAKING` changelog entry.
 
@@ -16,7 +16,7 @@ The hub deliberately has no URL versioning (`/v1`): past REST breaks were semant
 - Commit `openapi/oasdiff-severity.txt` promoting `response-optional-property-removed` and `response-property-became-optional` to `err`, so Pydantic v2 defaulted fields (such as `option_root`, `bid`, `ask`, and Greeks) are protected against silent removal or relaxation.
 - `tools/check_api_breaking.py --base <git-ref>` (pure Python stdlib) compares `<git-ref>:openapi/openapi.json` with the current `openapi/openapi.json` using `oasdiff breaking --fail-on ERR --severity-levels openapi/oasdiff-severity.txt`. It fails when breaking findings exist and working-tree `CHANGELOG.md` `## [Unreleased]` has no **newly added** REST-applicable `BREAKING` line relative to `<git-ref>:CHANGELOG.md` (accepting unqualified `BREAKING`, `⚠ Breaking`, and `BREAKING (api)`/`BREAKING (rest)`, while ignoring non-REST qualifiers such as `BREAKING (config)` or `BREAKING (metrics)`).
 - New stdlib-only CI job `api-contract` in `.github/workflows/ci.yml` (no `uv sync` or `libopenblas-dev`) runs the check with a pinned, SHA-256-verified `oasdiff` binary for pull requests (base `origin/<base branch>`) and branch pushes (base `${{ github.event.before }}`, falling back to `HEAD~1`), skipping `v*` tag pushes.
-- Convention in `AGENTS.md`: a REST `BREAKING` entry names the required change in VisioTrade and TradeSensei.
+- Convention in `AGENTS.md`: a REST `BREAKING` entry names the required change in the API consumers.
 
 ## Capabilities
 

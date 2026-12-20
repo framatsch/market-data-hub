@@ -26,7 +26,7 @@ Consequences for this change:
 
 ### Consumer
 
-VisioTrade calls MDH only from its Python backend, so CORS does not affect it. Its `AsyncCache` already coalesces concurrent fetches of one key per replica (single-flight), its MDH client maps `X-FastAPI-Cache` to the trace field `upstreamCache`, and it computes `mdhMs` as the union of request intervals (VisioTrade change `data-load-transparency`, D4). It would read `Server-Timing` once MDH sends it.
+The client calls MDH only from its Python backend, so CORS does not affect it. Its `AsyncCache` already coalesces concurrent fetches of one key per replica (single-flight), its MDH client maps `X-FastAPI-Cache` to the trace field `upstreamCache`, and it computes `mdhMs` as the union of request intervals (the client change `data-load-transparency`, D4). It would read `Server-Timing` once MDH sends it.
 
 ### Current TTLs per endpoint (defaults; runtime values come from `system_settings`)
 
@@ -49,8 +49,8 @@ Store resynchronisation of a due tail is throttled by `HISTORY_STORE_RESYNC_SECO
 
 ### Request coalescing assessment
 
-- Already coalesced: concurrent requests for one store series (`HistorySync` per-series lock) and earnings gathering (`_gather_locked`). VisioTrade coalesces its own concurrent fetches per key and replica.
-- Not coalesced: concurrent Redis misses of the same key on one MDH replica (`fastapi-cache2` has no stampede protection), e.g. two VisioTrade replicas, or VisioTrade and an MCP agent requesting the same chain at once.
+- Already coalesced: concurrent requests for one store series (`HistorySync` per-series lock) and earnings gathering (`_gather_locked`). The client coalesces its own concurrent fetches per key and replica.
+- Not coalesced: concurrent Redis misses of the same key on one MDH replica (`fastapi-cache2` has no stampede protection), e.g. two client replicas, or the client and an MCP agent requesting the same chain at once.
 - Decision: no coalescing in this change. `mdh_cache_concurrent_miss_total` counts how often a miss starts while another miss for the same key is in flight on the replica. If it is a relevant share of `mdh_data_requests_total{cache_status="miss"}` for an endpoint with slow providers, coalescing becomes its own change.
 
 ## Goals / Non-Goals
@@ -92,7 +92,7 @@ The cache status, TTL and store outcome are set by `app.cache` (`cache()` wrappe
 
 ### D3 — Per-layer duration is the union of its spans, wall clock
 
-`redis_ms`, `db_ms` and `provider_ms` are the length of the union of the layer's span intervals, clipped to the request window (start of telemetry until response start). This is the same rule VisioTrade uses for `mdhMs`. It includes everything the layer blocks the request for: pacing waits, budget checks, retries with backoff, gateway pacing and connection setup. Parallel provider calls therefore count once, so a layer duration never exceeds `total`. Waiting on the store series lock or the provider acquire lock belongs to no layer and shows only in `total`.
+`redis_ms`, `db_ms` and `provider_ms` are the length of the union of the layer's span intervals, clipped to the request window (start of telemetry until response start). This is the same rule the client uses for `mdhMs`. It includes everything the layer blocks the request for: pacing waits, budget checks, retries with backoff, gateway pacing and connection setup. Parallel provider calls therefore count once, so a layer duration never exceeds `total`. Waiting on the store series lock or the provider acquire lock belongs to no layer and shows only in `total`.
 
 The per-call histograms (D7) measure each span individually; they answer "how slow is provider X", while the union answers "how long did this request wait for the provider layer".
 
@@ -120,7 +120,7 @@ Without a store outcome: a cache hit is `redis`; an earnings answer only from th
 - `miss`: the cache was read, had no entry, and the result was written (or would have been written but the write failed).
 - `bypass`: the cache was not used for this answer: route not cached, caching disabled, Redis in cooldown, effective TTL 0 prevented caching a fresh response, stale answer (never cached), or the client sent `Cache-Control: no-cache`/`no-store`; MCP `refresh=true`. Runtime TTL changes apply only to future writes; an existing entry still counts as a hit until it expires.
 
-`X-FastAPI-Cache` is left exactly as the library sets it. It differs from `cache_status` in two cases, both documented in OpenAPI: `no-cache` (header `MISS`, status `bypass`) and TTL 0 or Redis cooldown (header `MISS`, status `bypass`). No `X-Cache` header is added: VisioTrade already reads `X-FastAPI-Cache`, and `X-Data-Source` carries the layer.
+`X-FastAPI-Cache` is left exactly as the library sets it. It differs from `cache_status` in two cases, both documented in OpenAPI: `no-cache` (header `MISS`, status `bypass`) and TTL 0 or Redis cooldown (header `MISS`, status `bypass`). No `X-Cache` header is added: the client already reads `X-FastAPI-Cache`, and `X-Data-Source` carries the layer.
 
 `ttl_seconds`: on a miss the effective TTL written (from `scope["mdh_cache_ttl"]`, `0` when not written); on a hit the remaining TTL returned by `get_with_ttl`; `null` on bypass.
 
@@ -130,7 +130,7 @@ For `earnings:next`, `X-Data-Provider` and the corresponding log and metric attr
 
 ### D6 — Request ID
 
-`X-Request-ID` is taken from the request when it matches `^[A-Za-z0-9._:-]{1,128}$`, otherwise a new UUID4 hex is generated. It is set on every HTTP response (also errors and non-data routes), bound with `structlog.contextvars.bind_contextvars(request_id=…)` so all structlog lines carry it, and added to `JsonRequestFormatter` output via `RequestContextFilter`. Accepting a client value lets VisioTrade pass its own trace ID; the pattern prevents log injection.
+`X-Request-ID` is taken from the request when it matches `^[A-Za-z0-9._:-]{1,128}$`, otherwise a new UUID4 hex is generated. It is set on every HTTP response (also errors and non-data routes), bound with `structlog.contextvars.bind_contextvars(request_id=…)` so all structlog lines carry it, and added to `JsonRequestFormatter` output via `RequestContextFilter`. Accepting a client value lets the client pass its own trace ID; the pattern prevents log injection.
 
 ### D7 — Metrics
 
@@ -188,7 +188,7 @@ Symbols stay log fields; the log shipper must not promote them to Loki stream la
 
 ### D11 — OpenAPI and CORS
 
-A shared `DATA_RESPONSE_HEADERS` dict (description and schema for `Server-Timing`, `X-Data-Source` with enum, `X-Data-Provider`, `X-FastAPI-Cache` with enum and the two deviations of D5, `X-Request-ID`, `Cache-Control`, and for CSV `X-MDH-Data-As-Of`) is applied as `responses={200: {"headers": …}}` on the 14 data routes. `CORSMiddleware` gets `expose_headers=["Server-Timing", "X-FastAPI-Cache", "X-Data-Source", "X-Data-Provider", "X-Request-ID", "X-MDH-Data-As-Of"]`. This costs nothing and serves a future browser client; it is not needed by VisioTrade (server-side). `Timing-Allow-Origin` is not set.
+A shared `DATA_RESPONSE_HEADERS` dict (description and schema for `Server-Timing`, `X-Data-Source` with enum, `X-Data-Provider`, `X-FastAPI-Cache` with enum and the two deviations of D5, `X-Request-ID`, `Cache-Control`, and for CSV `X-MDH-Data-As-Of`) is applied as `responses={200: {"headers": …}}` on the 14 data routes. `CORSMiddleware` gets `expose_headers=["Server-Timing", "X-FastAPI-Cache", "X-Data-Source", "X-Data-Provider", "X-Request-ID", "X-MDH-Data-As-Of"]`. This costs nothing and serves a future browser client; it is not needed by the client (server-side). `Timing-Allow-Origin` is not set.
 
 ### D12 — Dashboard handoff as a document, not JSON
 
@@ -201,7 +201,7 @@ The dashboard is specified in `doc/observability/grafana-dashboard-spec.md` with
 - **[Provider methods calling each other]** → ContextVar guard records the outermost call only; a unit test covers an options provider calling `get_last_price` inside `get_option_chain`.
 - **[Internal provider caches]** (`lseg` quote cache, `ibkr` contract caches) → a provider span can be ~0 ms although `X-Data-Source` is `provider`; documented in the dashboard spec so that low provider latencies are not misread.
 - **[`X-FastAPI-Cache` and `cache_status` disagree for `no-cache`/TTL 0]** → documented in OpenAPI and the dashboard spec; dashboards use the metric.
-- **[Information disclosure]** → headers expose provider names and timings to API clients. All clients are authenticated internal consumers (VisioTrade, TradeSensei); no credentials, hosts or symbols beyond the request are exposed.
+- **[Information disclosure]** → headers expose provider names and timings to API clients. All clients are authenticated internal consumers; no credentials, hosts or symbols beyond the request are exposed.
 - **[Label value `postgres+provider` contains a regex metacharacter]** → Grafana escapes multi-value and "All" variables for Prometheus and Loki; hand-written queries use `source!~"redis|postgres"` or exact matches instead of regex on this value.
 
 ## Migration Plan

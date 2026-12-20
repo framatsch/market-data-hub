@@ -35,6 +35,6 @@
 
 - [x] 4.1 Regenerate OpenAPI (`OptionQuote.option_root`), bump the minor version, and add a CHANGELOG entry under "Added" with behaviour notes: multi-root dates return several contracts per `(type, strike)`, and non-futures chain CSV outputs one row per contract
 - [x] 4.2 README/API docs and MCP tool descriptions (`get_option_chain`, `get_option_quote`): document `option_root` and the `SPX`/`SPXW` example
-- [x] 4.3 Check TradeSensei and VisioTrade for `(type, strike)` uniqueness and old non-futures CSV use. Document the VisioTrade GEX repricing collision and separate migration follow-up (user-approved); note the findings in the eventual PR
+- [x] 4.3 Check the API consumers for `(type, strike)` uniqueness and old non-futures CSV use. Document the client GEX repricing collision and separate migration follow-up (user-approved); note the findings in the eventual PR
 - [x] 4.4 CHANGELOG deployment note: clear the `options_chain` cache scope on deploy so pre-change entries (which may be cached until next market open via `extend_when_market_closed`) are refreshed immediately
 - [x] 4.5 Run `uv run ruff check app/`, `python skills/lint_check.py --all`, and `uv run pytest --maxfail=1 --disable-warnings`
