@@ -33,7 +33,7 @@
 
 ## 5. Observability
 
-- [ ] 5.1 Add `mdh_schwab_token_fetch_total{result}` to `app/observability/metrics.py`. No expiry gauge, no dashboard panel and no alert rule for remote mode
+- [x] 5.1 Add `mdh_schwab_token_fetch_total{result}` to `app/observability/metrics.py`. No expiry gauge, no dashboard panel and no alert rule for remote mode
 
 ## 6. Documentation and rollout
 

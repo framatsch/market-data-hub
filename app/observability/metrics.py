@@ -91,6 +91,26 @@ PROVIDER_RATE_LIMITS = Counter(
     registry=REGISTRY,
 )
 
+# Token fetches from an optional external Schwab token service. Deliberately no
+# expiry gauge: expiry is the token service's concern.
+SCHWAB_TOKEN_FETCH_RESULTS = (
+    "ok",
+    "refresh_ok",
+    "reauth_required",
+    "unavailable",
+    "invalid_key",
+    "app_not_allowed",
+    "error",
+)
+SCHWAB_TOKEN_FETCH = Counter(
+    "mdh_schwab_token_fetch_total",
+    "Access token fetches from the Schwab token service, by result.",
+    ("result",),
+    registry=REGISTRY,
+)
+for _result in SCHWAB_TOKEN_FETCH_RESULTS:
+    SCHWAB_TOKEN_FETCH.labels(_result)
+
 OPTION_RANGE_EXPIRATIONS = Histogram(
     "mdh_option_range_expirations",
     "Number of listed expiry/root entries in a range-chain request.",

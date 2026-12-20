@@ -254,3 +254,14 @@ def test_no_exported_label_collides_with_scrape_target_labels(client):
 
     used = set(re.findall(r'[{,]([a-zA-Z_][a-zA-Z0-9_]*)="', body))
     assert not used & FORBIDDEN_SCRAPE_LABELS
+
+
+def test_schwab_token_fetch_counter_exposes_all_results():
+    from prometheus_client import generate_latest
+
+    from app.observability.metrics import REGISTRY, SCHWAB_TOKEN_FETCH_RESULTS
+
+    body = generate_latest(REGISTRY).decode()
+    for result in SCHWAB_TOKEN_FETCH_RESULTS:
+        assert f'mdh_schwab_token_fetch_total{{result="{result}"}}' in body
+    assert "token_expir" not in body  # no expiry metric in remote mode
