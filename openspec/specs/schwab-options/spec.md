@@ -1,7 +1,7 @@
 # schwab-options Specification
 
 ## Purpose
-TBD - created by archiving change schwab-options-provider. Update Purpose after archive.
+Define option chains, single option quotes and expiration listings from the `schwab` provider, including contract identity and ordering.
 ## Requirements
 ### Requirement: Schwab Options Chain
 `SchwabProvider` SHALL implement `BaseOptionsProvider` and return a populated `OptionChain` for a given symbol and expiry date.
@@ -9,6 +9,10 @@ TBD - created by archiving change schwab-options-provider. Update Purpose after 
 #### Scenario: get_option_chain returns all contracts for expiry
 - **WHEN** `get_option_chain(symbol="AAPL", expiry=date(2024,4,5))` is called
 - **THEN** the result SHALL be an `OptionChain` with `provider="schwab"`, `underlying_symbol="AAPL"`, and `options` containing both call and put `OptionQuote` objects for that expiry
+
+#### Scenario: Registry accepts Schwab as options provider
+- **WHEN** `registry.get_options_provider("schwab")` is called and Schwab is enabled
+- **THEN** the `SchwabProvider` instance SHALL be returned without `InvalidProviderError`
 
 #### Scenario: Strike range filter applied
 - **WHEN** `get_option_chain(..., min_strike=Decimal("187"), max_strike=Decimal("195"))` is called

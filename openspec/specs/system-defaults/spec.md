@@ -11,13 +11,15 @@ The backend SHALL maintain a `system_settings` key-value table in the SQLite dat
 - **THEN** the value is persisted in the database and survives application restarts.
 
 ### Requirement: Dynamic Defaults Reload
-The `ProviderRegistry` SHALL query the `system_settings` table during `reload_from_config()` to update the effective default providers, falling back to hardcoded defaults (e.g., 'ibkr' for prices) if the database is empty.
-
-This hardcoded fallback SHALL NOT apply to `default_volatility_provider`, whose effective value SHALL be `None` when unset or when its configured provider is not loaded or does not implement `BaseVolatilityProvider`.
+The `ProviderRegistry` SHALL query the `system_settings` table during `reload_from_config()` to update the effective default providers. There SHALL be no hardcoded default and no fallback to another provider: the effective default of a category SHALL be `None` when it is unset, or when the configured provider is not loaded or does not implement that category.
 
 #### Scenario: Resolving defaults
 - **WHEN** the system starts or reloads configuration
 - **THEN** the `ProviderRegistry` uses the value from the database, completely ignoring any legacy environment variables.
+
+#### Scenario: Configured default not usable
+- **WHEN** `default_price_provider` is `ibkr`, `ibkr` is disabled and `lseg` is enabled
+- **THEN** the registry SHALL log a warning and the effective default price provider SHALL be `None`, not `lseg`
 
 ### Requirement: Default Volatility Provider Setting
 The `system_settings` allowlist SHALL include `default_volatility_provider`. The `ProviderRegistry` SHALL resolve it during reload against loaded providers implementing `BaseVolatilityProvider`, defaulting to `None` when unset or when the configured provider is not loaded or lacks the capability. `GET /api/admin/settings/defaults` SHALL return `default_volatility_provider` and `PUT /api/admin/settings/defaults` SHALL accept it.

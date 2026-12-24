@@ -115,6 +115,25 @@ When Schwab answers HTTP 401 to a request made with a token from the token servi
 - **THEN** the provider SHALL raise `ProviderConnectionError` without retrying the Schwab request
 - **THEN** no further forced refresh SHALL be sent before the `Retry-After` period has passed
 
+### Requirement: Forced refresh suspended after a rejected fresh token
+When Schwab rejects (401 or 403) a token that a forced refresh has just delivered, the provider SHALL send no further forced refresh for that token. While suspended, every further Schwab 401 SHALL fail at once with `ProviderConnectionError`, whose details contain `reason` `schwab_rejected`, `source` `schwab`, `status_code` and the effective `app_id`. The provider SHALL NOT be paused. One forced refresh SHALL be allowed again as soon as the token service delivers a different token, a Schwab call succeeds, the token source configuration changes, or `SCHWAB_TOKEN_SERVICE_REJECT_COOLDOWN_SECONDS` (default 1800, greater than 0) has passed. The system SHALL log one warning when the suspension starts and one info line when it ends.
+
+#### Scenario: Schwab app without Market Data API product
+- **WHEN** Schwab answers 401 to a request, to its retry after the forced refresh, and to the next request
+- **THEN** the token service SHALL receive exactly one forced refresh and the next request SHALL fail at once with `reason` `schwab_rejected`
+
+#### Scenario: Concurrent rejections
+- **WHEN** several concurrent requests with the same token are answered with 401
+- **THEN** at most one forced refresh SHALL be sent
+
+#### Scenario: New token ends the suspension
+- **WHEN** forced refreshes are suspended and the token service delivers a different token
+- **THEN** the next Schwab 401 SHALL trigger one forced refresh again
+
+#### Scenario: Cool-down ends the suspension
+- **WHEN** forced refreshes are suspended and `SCHWAB_TOKEN_SERVICE_REJECT_COOLDOWN_SECONDS` has passed
+- **THEN** the next Schwab 401 SHALL trigger one forced refresh again
+
 ### Requirement: Remote re-authorization state
 When the token service answers with 503 and `code = REAUTH_REQUIRED`, the provider SHALL enter the paused state with reason `reauth_required_remote`. While paused, Schwab requests SHALL fail fast with a `ProviderConnectionError` that tells the operator to re-authorize at the token service. The provider SHALL poll `GET {token_service_url}/v1/schwab/apps/{app_id}/status` every `SCHWAB_TOKEN_SERVICE_PROBE_SECONDS` (default 60). It SHALL leave the paused state by itself when the reported state is `connected`. In remote mode the provider SHALL NOT fire the Schwab alert webhook.
 
