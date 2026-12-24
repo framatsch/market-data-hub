@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.18.5] - 2026-12-24
+
 ### Fixed
 
 - `ibkrweb`: `open`, `high` and `low` of `GET /prices/{symbol}/last` are `null` instead of `0.00` as long as IBKR has no value for the session (stocks and ETFs before the open, `open` of indices).
