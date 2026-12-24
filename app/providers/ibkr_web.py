@@ -272,9 +272,10 @@ class IbkrWebProvider(
             timestamp=timestamp_ms(row.get("_updated")) or datetime.now(UTC),
             bid=price(row, ("84",)),
             ask=price(row, ("86",)),
-            open=price(row, ("7295",)),
-            high=price(row, ("70",)),
-            low=price(row, ("71",)),
+            # IBKR sends 0.00 until the session has a value: missing, not a price.
+            open=price(row, ("7295",)) or None,
+            high=price(row, ("70",)) or None,
+            low=price(row, ("71",)) or None,
             volume=quantity(row.get("7762"), fallback=row.get("87")),
             provider=self.name,
             is_market_open=await self._market_open(contract),

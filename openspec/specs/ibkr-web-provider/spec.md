@@ -133,11 +133,15 @@ All requests of `ibkrweb` SHALL pass a token bucket with `rate_limit_per_sec` fr
 - **THEN** the March 2027 contract is used and `source_instrument` is its local symbol (`ESH7`)
 
 ### Requirement: Last price over the Web API
-`get_last_price` SHALL request `GET /iserver/marketdata/snapshot` for the resolved conid with fields `31,84,86,87,7762,70,71,7295,7296,7741,6509`, treating the first response as pre-flight and polling every 0.5 s up to `IBKRWEB_SNAPSHOT_TIMEOUT_SECONDS` (default 4) until a price is present. `price` SHALL be field `31`, else `7296`, else `7741`; `bid`/`ask`/`open`/`high`/`low` from `84`/`86`/`7295`/`70`/`71`; volume SHALL prefer `7762` over `87`. String values SHALL be parsed after removing thousands separators and status prefixes, expanding compact `K`/`M` quantities where applicable, and empty or non-numeric values SHALL be `null`. `timestamp` SHALL be `_updated` (epoch ms, UTC). `is_market_open` SHALL follow the trading-schedule requirement. When no price arrives, the provider SHALL fall back to the last daily close of the same conid from `/iserver/marketdata/history` (`period=1w`, `bar=1d`), as `ibkr` does, and SHALL raise `PROVIDER_NOT_ENTITLED` only when the fallback is exhausted and an entitlement problem was observed.
+`get_last_price` SHALL request `GET /iserver/marketdata/snapshot` for the resolved conid with fields `31,84,86,87,7762,70,71,7295,7296,7741,6509`, treating the first response as pre-flight and polling every 0.5 s up to `IBKRWEB_SNAPSHOT_TIMEOUT_SECONDS` (default 4) until a price is present. `price` SHALL be field `31`, else `7296`, else `7741`; `bid`/`ask`/`open`/`high`/`low` from `84`/`86`/`7295`/`70`/`71`; volume SHALL prefer `7762` over `87`. String values SHALL be parsed after removing thousands separators and status prefixes, expanding compact `K`/`M` quantities where applicable, and empty or non-numeric values SHALL be `null`. For `open`, `high` and `low` a value of 0 SHALL be `null` too, because IBKR sends `0.00` until the session has a value. `timestamp` SHALL be `_updated` (epoch ms, UTC). `is_market_open` SHALL follow the trading-schedule requirement. When no price arrives, the provider SHALL fall back to the last daily close of the same conid from `/iserver/marketdata/history` (`period=1w`, `bar=1d`), as `ibkr` does, and SHALL raise `PROVIDER_NOT_ENTITLED` only when the fallback is exhausted and an entitlement problem was observed.
 
 #### Scenario: Quote with bid and ask
 - **WHEN** the snapshot returns `31: "168.42"`, `84: "168.41"`, `86: "168.42"`, `87: "1,300"`, `6509: "RpB"`
 - **THEN** the quote has `price 168.42`, `bid 168.41`, `ask 168.42`, `volume 1300`
+
+#### Scenario: No day range yet
+- **WHEN** the snapshot of AAPL before the regular session returns `31: "343.12"`, `70: "0.00"` and `71: "0.00"`
+- **THEN** the quote has `price 343.12`, `high` `null` and `low` `null`
 
 #### Scenario: Pre-flight without values
 - **WHEN** the first snapshot response only contains `conid` and `conidEx`

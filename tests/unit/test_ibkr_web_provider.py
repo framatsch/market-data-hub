@@ -135,6 +135,29 @@ async def test_snapshot_preflight_then_delayed_quote_and_stream_budget(make_prov
     assert paths.count(SNAPSHOT) == 4
 
 
+async def test_zero_day_range_before_the_session_is_missing_not_a_price(make_provider):
+    session = {"7295": "0.00", "70": "0.00", "71": "0.00"}
+
+    def handle(path, params):
+        if path == "trsrv/stocks":
+            return DATA["stocks"]
+        if path == SCHEDULE:
+            return DATA["schedule"]
+        assert path == SNAPSHOT
+        return [{"conid": 265598, "31": "343.12", "84": "343.08", "6509": "D", **session}]
+
+    provider, _ = make_provider(handle)
+    quote = await provider.get_last_price("AAPL")
+    assert (quote.price, quote.bid) == (Decimal("343.12"), Decimal("343.08"))
+    assert (quote.open, quote.high, quote.low) == (None, None, None)
+
+    session.update({"7295": "342.76", "70": "344.10", "71": "341.90"})
+    quote = await provider.get_last_price("AAPL")
+    assert (quote.open, quote.high, quote.low) == (
+        Decimal("342.76"), Decimal("344.10"), Decimal("341.90")
+    )
+
+
 async def test_index_fallback_uses_same_conid_and_history_factor(make_provider):
     def handle(path, params):
         if path == SEARCH:
