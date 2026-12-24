@@ -28,11 +28,11 @@ The system SHALL expose a Server-Sent Events stream at `GET /mcp/sse` and, with 
 - **THEN** the server SHALL emit the comment `: keepalive`
 
 #### Scenario: Session cleanup on disconnect
-- **WHEN** the client disconnects or the stream generator exits
+- **WHEN** the client disconnects while the stream waits for messages
 - **THEN** the session SHALL be removed from the active stream registry
 
 ### Requirement: SSE message endpoint
-The system SHALL accept JSON-RPC 2.0 messages at `POST /mcp/messages?session_id=<uuid>`, always answer with HTTP 202 and an empty body, and deliver the JSON-RPC response as a `message` event in the SSE stream of that session.
+The system SHALL accept single JSON-RPC 2.0 message objects at `POST /mcp/messages?session_id=<uuid>` and answer them with HTTP 202 and an empty body. If the message produces a JSON-RPC response, the system SHALL deliver it as a `message` event in the SSE stream of that session.
 
 #### Scenario: Tool call dispatched
 - **WHEN** a `tools/call` request is posted with the `session_id` of an open stream
@@ -43,7 +43,7 @@ The system SHALL accept JSON-RPC 2.0 messages at `POST /mcp/messages?session_id=
 - **THEN** the call SHALL still be processed, the response SHALL be dropped with a logged warning, and the server SHALL return HTTP 202
 
 ### Requirement: Streamable HTTP endpoint
-The system SHALL accept JSON-RPC 2.0 messages at `POST /mcp` without a session and return the JSON-RPC response directly in the HTTP response body.
+The system SHALL accept single JSON-RPC 2.0 message objects at `POST /mcp` without a session and return the JSON-RPC response directly in the HTTP response body.
 
 #### Scenario: Request answered inline
 - **WHEN** a client posts a `tools/list` request with an `id` to `/mcp`
@@ -54,7 +54,7 @@ The system SHALL accept JSON-RPC 2.0 messages at `POST /mcp` without a session a
 - **THEN** the server SHALL respond with HTTP 202 and an empty body
 
 ### Requirement: Supported JSON-RPC methods
-Both transports SHALL support `initialize`, `ping`, `tools/list` and `tools/call`, and SHALL ignore every method starting with `notifications/`. A message without an `id` SHALL never produce a JSON-RPC response, not even on an error.
+Both transports SHALL support `initialize`, `ping`, `tools/list` and `tools/call`, and SHALL treat every method starting with `notifications/` as a no-op. A message without an `id`, or with `id` `null`, SHALL never produce a JSON-RPC response, not even on an error.
 
 #### Scenario: Initialize
 - **WHEN** a client calls `initialize`
@@ -80,7 +80,7 @@ A failed call SHALL return a JSON-RPC error object with an integer `code` and a 
 - **THEN** the error SHALL have code `-32603` and the exception SHALL be logged
 
 ### Requirement: OAuth discovery probes
-The MCP endpoint SHALL NOT require OAuth and SHALL answer the discovery requests of MCP clients in a controlled way.
+The MCP endpoint SHALL NOT require OAuth and SHALL answer the discovery requests of MCP clients in a controlled way. Each `/.well-known/` path below SHALL also be available with the suffix `/mcp` and under the prefix `/mcp`, with the same answer.
 
 #### Scenario: Protected resource metadata
 - **WHEN** a client requests `/.well-known/oauth-protected-resource`

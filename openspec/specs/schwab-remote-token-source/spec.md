@@ -113,17 +113,17 @@ When Schwab answers HTTP 401 to a request made with a token from the token servi
 #### Scenario: Forced refresh rate-limited
 - **WHEN** the token service answers the forced refresh with 429 `REFRESH_RATE_LIMITED`
 - **THEN** the provider SHALL raise `ProviderConnectionError` without retrying the Schwab request
-- **THEN** no further forced refresh SHALL be sent before the `Retry-After` period has passed
+- **THEN** no further forced refresh SHALL be sent before the `Retry-After` period has passed, capped at 300 seconds, or 10 seconds when the header is missing or not a number
 
 ### Requirement: Forced refresh suspended after a rejected fresh token
-When Schwab rejects (401 or 403) a token that a forced refresh has just delivered, the provider SHALL send no further forced refresh for that token. While suspended, every further Schwab 401 SHALL fail at once with `ProviderConnectionError`, whose details contain `reason` `schwab_rejected`, `source` `schwab`, `status_code` and the effective `app_id`. The provider SHALL NOT be paused. One forced refresh SHALL be allowed again as soon as the token service delivers a different token, a Schwab call succeeds, the token source configuration changes, or `SCHWAB_TOKEN_SERVICE_REJECT_COOLDOWN_SECONDS` (default 1800, greater than 0) has passed. The system SHALL log one warning when the suspension starts and one info line when it ends.
+When Schwab answers 401, or any 403, to the retry with a token that a forced refresh has just delivered, the provider SHALL send no further forced refresh for that token. Tokens SHALL be told apart by their `expires_at`. While suspended, every further Schwab 401 SHALL fail at once with `ProviderConnectionError`, whose details contain `reason` `schwab_rejected`, `source` `schwab`, `status_code` and the effective `app_id`. The provider SHALL NOT be paused. One forced refresh SHALL be allowed again as soon as the token service delivers a token with a different `expires_at`, a Schwab call succeeds, the token source configuration changes, or `SCHWAB_TOKEN_SERVICE_REJECT_COOLDOWN_SECONDS` (default 1800, greater than 0) has passed. The system SHALL log one warning when the suspension starts and one info line when it ends.
 
 #### Scenario: Schwab app without Market Data API product
 - **WHEN** Schwab answers 401 to a request, to its retry after the forced refresh, and to the next request
 - **THEN** the token service SHALL receive exactly one forced refresh and the next request SHALL fail at once with `reason` `schwab_rejected`
 
 #### Scenario: Concurrent rejections
-- **WHEN** several concurrent requests with the same token are answered with 401
+- **WHEN** several concurrent requests with the same token are answered with 401 and the token service answers the forced refresh with a token
 - **THEN** at most one forced refresh SHALL be sent
 
 #### Scenario: New token ends the suspension

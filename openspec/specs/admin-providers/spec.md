@@ -15,7 +15,7 @@ TBD - created by archiving change admin-ui-backend. Update Purpose after archive
 - **THEN** response includes `{"name": "schwab", "enabled": true, "status": "paused", "error": "Token expired — re-authorization required"}`
 
 #### Scenario: Disabled provider shown
-- **WHEN** a provider is not in `ENABLED_PROVIDERS`
+- **WHEN** a provider is disabled in its stored configuration
 - **THEN** response includes `{"name": "ibkr", "enabled": false, "status": "disabled", "error": null}`
 
 ### Requirement: Enable a provider at runtime

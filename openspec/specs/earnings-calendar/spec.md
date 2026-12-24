@@ -17,7 +17,7 @@ Both interfaces SHALL derive from `BaseEarningsProvider`, which keeps the catalo
 
 #### Scenario: No earnings provider configured
 - **WHEN** neither earnings default is configured and `GET /earnings/next?symbols=AAPL` is called without `provider`
-- **THEN** the response is HTTP 503 with `detail: "No earnings provider configured — enable a provider in the admin UI"`
+- **THEN** the response is HTTP 503 with `error.code` `PROVIDER_NOT_AVAILABLE` and `error.message` `No earnings provider configured — enable a provider in the admin UI`
 
 #### Scenario: Provider without the capability
 - **WHEN** `GET /earnings/calendar?symbols=AAPL&provider=schwab` is called

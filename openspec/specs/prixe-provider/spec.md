@@ -31,8 +31,8 @@ The system SHALL retrieve OHLCV bars from the Prixe API via `POST /api/price` wi
 - **THEN** the system SHALL return a list of `PriceBar` objects within the requested range
 
 #### Scenario: Unsupported interval
-- **WHEN** the provider is asked for an interval the Prixe API does not support
-- **THEN** it SHALL raise a `ProviderError` that lists the supported intervals, without calling the Prixe API
+- **WHEN** an interval is requested that the Prixe API does not support and that cannot be derived from a smaller one (capability `derived-price-intervals`)
+- **THEN** the request SHALL fail with `DATA_VALIDATION_ERROR` (HTTP 422) without calling the Prixe API
 
 ### Requirement: Mapping to internal models
 The system SHALL convert Prixe responses into the internal Pydantic models, with prices as `Decimal`.
