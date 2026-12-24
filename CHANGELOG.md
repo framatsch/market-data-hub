@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.18.4] - 2026-12-24
+
 ### Fixed
 
 - `ibkr`: `GET /prices/{symbol}/last` no longer returns a price of `0.0` when neither the snapshot nor the daily history has a price. It answers 404 `DATA_NOT_FOUND`, or a provider error when the history request failed.
