@@ -19,7 +19,11 @@ TBD - created by archiving change admin-ui-backend. Update Purpose after archive
 - **THEN** the response body contains no decrypted credential value, no ciphertext, no IV, and no auth tag
 
 ### Requirement: Update credentials for a provider in encrypted SQLite
-`PUT /api/admin/credentials/{provider}` SHALL accept a JSON object with credential-name to plaintext-value pairs for the specified provider, validate that each credential name is known for that provider, and persist secrets via `KeyRepository.save(provider, credential_name, plaintext)` into encrypted SQLite `keys.db`.
+`PUT /api/admin/credentials/{provider}` SHALL accept a JSON object with credential-name to plaintext-value pairs for the specified provider, validate that each credential name is known for that provider, and persist secrets via `KeyRepository.save(provider, credential_name, plaintext)` into encrypted SQLite `keys.db`. Providers that keep an API key in memory (`prixe`, `polygon`, `finnhub`) SHALL use a changed key from the next request on, without a restart.
+
+#### Scenario: Rotated key used without restart
+- **WHEN** `prixe` is enabled, has already sent requests, and a new `api_key` is saved
+- **THEN** the next Prixe request SHALL use the new key
 
 #### Scenario: Successfully update API key
 - **WHEN** `PUT /api/admin/credentials/finnhub` is called with `{"api_key": "new-key-value"}`

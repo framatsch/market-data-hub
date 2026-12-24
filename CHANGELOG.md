@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `ibkr`: `GET /prices/{symbol}/last` no longer returns a price of `0.0` when neither the snapshot nor the daily history has a price. It answers 404 `DATA_NOT_FOUND`, or a provider error when the history request failed.
+- `schwab`: a missing market-data entitlement on `GET /options/{symbol}/quote/{option_id}` is reported as 403 `PROVIDER_NOT_ENTITLED` instead of a connection error.
+- `prixe`, `polygon`, `finnhub`: an API key changed in the Admin UI is used from the next request on, without restarting the service or the provider.
+- `GET /market-status` and the MCP tool `get_market_status` answer 501 `CAPABILITY_NOT_SUPPORTED` for providers without a market status (all except `polygon`) instead of an internal error.
+- MCP: missing or invalid tool arguments return `-32602` instead of `-32603`, malformed JSON and batches return HTTP 400 with `-32700` / `-32600` instead of HTTP 500, provider names are case-insensitive in every tool, and an SSE session no longer stays registered when the client leaves right after connecting.
+- Admin UI: the "Not Configured" filter includes `prixe` when its API key is missing.
+
 ## [1.18.3] - 2026-12-20
 
 ### Fixed

@@ -6,7 +6,7 @@ Define the common contract of the MCP tools and the tools for prices, single opt
 ## Requirements
 
 ### Requirement: Common tool contract
-A successful tool call SHALL return `content` with one block of type `text` whose text is the JSON-serialized result. Every tool SHALL use the same services as the REST API and SHALL accept an optional `provider`; without it the default provider of the respective capability SHALL be used, and the call SHALL fail with `PROVIDER_NOT_AVAILABLE` when none is configured. Index profiles are the exception: they come from the curated reference table without any provider. Symbols SHALL be resolved by the central parser of capability `symbol-namespaces`. No tool SHALL expose credentials or token-service settings.
+A successful tool call SHALL return `content` with one block of type `text` whose text is the JSON-serialized result. Every tool SHALL use the same services as the REST API and SHALL accept an optional `provider`, whose name SHALL be case-insensitive; without it the default provider of the respective capability SHALL be used, and the call SHALL fail with `PROVIDER_NOT_AVAILABLE` when none is configured. Index profiles are the exception: they come from the curated reference table without any provider. Symbols SHALL be resolved by the central parser of capability `symbol-namespaces`. No tool SHALL expose credentials or token-service settings.
 
 #### Scenario: Default provider
 - **WHEN** `get_last_price` is called with `{"symbol": "AAPL"}`
@@ -15,6 +15,14 @@ A successful tool call SHALL return `content` with one block of type `text` whos
 #### Scenario: Provider override
 - **WHEN** `get_last_price` is called with `{"symbol": "AAPL", "provider": "schwab"}` and `schwab` is enabled
 - **THEN** the price SHALL come from `schwab`
+
+#### Scenario: Provider name in upper case
+- **WHEN** `get_last_price` is called with `{"symbol": "AAPL", "provider": "SCHWAB"}` and `schwab` is enabled
+- **THEN** the price SHALL come from `schwab`
+
+#### Scenario: Missing or invalid argument
+- **WHEN** a required argument is missing, or a text, date or integer argument has an invalid value
+- **THEN** the call SHALL fail with `DATA_VALIDATION_ERROR` without calling a provider
 
 #### Scenario: Unknown tool
 - **WHEN** `tools/call` names a tool that does not exist
@@ -90,7 +98,7 @@ The system SHALL expose the MCP tool `get_company_news`, which returns news arti
 - **THEN** the result SHALL contain a JSON list of at most 20 articles from the last 7 days
 
 ### Requirement: Get market status tool
-The system SHALL expose the MCP tool `get_market_status`, which returns the current market status of the selected price provider and needs no symbol. Only `polygon` implements the market status; with any other price provider the call SHALL fail.
+The system SHALL expose the MCP tool `get_market_status`, which returns the current market status of the selected price provider and needs no symbol. Only `polygon` implements the market status; with any other price provider the call SHALL fail with `CAPABILITY_NOT_SUPPORTED`, as `GET /market-status` does (HTTP 501).
 
 #### Scenario: Market status requested
 - **WHEN** `get_market_status` is called without arguments and the default price provider is `polygon`

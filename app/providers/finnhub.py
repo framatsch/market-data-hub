@@ -85,6 +85,11 @@ class FinnhubProvider(BaseNewsProvider):
             details={"provider": "finnhub"},
         )
 
+    def forget_api_key(self) -> None:
+        """Drop the cached key so that the next request reads the stored one."""
+        self._api_key = None
+        self._api_key_configured = False
+
     # ========================================================================
     # HTTP Client Management
     # ========================================================================

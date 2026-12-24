@@ -192,6 +192,16 @@ async def test_entitlement_error_on_option_chain(provider):
     assert error.value.details["instrument"] == "$SPX"
 
 
+async def test_entitlement_error_on_option_quote(provider):
+    provider._client.get_quotes = AsyncMock(
+        return_value=_Response(403, text="Account is not entitled to index options")
+    )
+    with pytest.raises(ProviderNotEntitledError) as error:
+        await provider.get_option_quote("SPX", "SPXW  261120C06000000", sec_type="index")
+    assert error.value.details["symbol"] == "I:SPX"
+    assert error.value.details["instrument"] == "SPXW  261120C06000000"
+
+
 @pytest.mark.parametrize(
     "body",
     ["", "Forbidden", "Access token has expired", "Token not entitled: refresh token"],

@@ -50,6 +50,10 @@ class PrixeProvider(BasePriceProvider):
         )
         return self._api_key
 
+    def forget_api_key(self) -> None:
+        """Drop the cached key so that the next request reads the stored one."""
+        self._api_key = None
+
     async def _get_client(self) -> httpx.AsyncClient:
         if self._client is None:
             self._client = httpx.AsyncClient(

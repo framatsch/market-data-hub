@@ -152,7 +152,7 @@ class CapabilityNotSupportedError(AppError):
         provider: str,
         operation: str,
         *,
-        sec_type: str,
+        sec_type: str | None,
         supported: list[str] | list[int],
         tenor_days: int | None = None,
     ):

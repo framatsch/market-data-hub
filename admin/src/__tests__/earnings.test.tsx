@@ -93,6 +93,19 @@ describe('Earnings capability chip', () => {
   });
 });
 
+describe('Not Configured filter', () => {
+  it.each([[false, 1], [true, 0]])('handles prixe like other API key providers (key set: %s)', async (set, rows) => {
+    state.routes['/api/admin/providers'] = [provider({ name: 'prixe' }), provider({ name: 'mock' })];
+    state.routes['/api/admin/credentials'] = [{ provider: 'prixe', credential_name: 'api_key', set }];
+    const user = userEvent.setup();
+    renderWithProviders(<ProvidersPage />);
+    await screen.findByText('PRIXE');
+    await user.click(screen.getByRole('button', { name: /not.configured/i }));
+    expect(screen.queryAllByText('PRIXE')).toHaveLength(rows);
+    expect(screen.queryByText('MOCK')).toBeNull();
+  });
+});
+
 describe('Default earnings provider dropdowns', () => {
   it('lists providers per role and saves both selections', async () => {
     state.routes['/api/admin/settings/defaults'] = {

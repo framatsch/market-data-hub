@@ -1555,7 +1555,10 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
 
         if response.status_code != _HTTP_OK:
             self._map_schwab_option_http_error(
-                response.status_code, symbol, "option quote"
+                response.status_code,
+                symbol,
+                "option quote",
+                self._entitlement_error(response, symbol, sec_type, option_id),
             )
 
         payload = response.json()

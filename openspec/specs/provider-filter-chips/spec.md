@@ -26,7 +26,7 @@ The `ProvidersPage` SHALL display a row of filter chips above the provider list.
 
 #### Scenario: Filter by Not Configured — API key providers
 - **WHEN** the user selects the "Not Configured" chip
-- **AND** a provider is finnhub, polygon, lseg, or schwab
+- **AND** a provider other than IBKR and mock has credentials, e.g. finnhub, polygon, lseg, prixe or schwab
 - **THEN** that provider SHALL be included if ALL of its credentials have `set: false` in `GET /api/admin/credentials`
 
 #### Scenario: Filter by Not Configured — IBKR
@@ -35,9 +35,9 @@ The `ProvidersPage` SHALL display a row of filter chips above the provider list.
 - **THEN** IBKR SHALL be included if `connection_config.account_id === "DU123456"` (the placeholder default)
 - **NOTE**: host `127.0.0.1` and port `4001` are valid defaults for a local Gateway setup and SHALL NOT be used as "not configured" signals
 
-#### Scenario: Filter by Not Configured — mock and prixe
+#### Scenario: Filter by Not Configured — mock
 - **WHEN** the user selects the "Not Configured" chip
-- **THEN** mock and prixe providers SHALL NEVER match this filter (they have no configurable credentials)
+- **THEN** the mock provider SHALL NEVER match this filter (it has no configurable credentials)
 
 #### Scenario: Selecting All clears other filters
 - **WHEN** any filter is active and the user clicks "All"

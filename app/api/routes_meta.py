@@ -77,7 +77,7 @@ async def get_metrics() -> Any:
 async def get_market_status(
     service: PriceServiceDep,
     provider: str | None = Query(
-        None, description="Data provider (e.g., polygon, ibkr)"
+        None, description="Data provider; only polygon delivers a market status"
     ),
 ) -> Any:
     """Returns current market status."""

@@ -140,6 +140,10 @@ class PolygonProvider(BasePriceProvider, BaseOptionsProvider, BaseCompanyProvide
         )
         return self.api_key
 
+    def forget_api_key(self) -> None:
+        """Drop the cached key so that the next request reads the stored one."""
+        self.api_key = None
+
     async def close(self) -> None:
         await self._client.aclose()
 

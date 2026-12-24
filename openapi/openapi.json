@@ -3399,7 +3399,7 @@
         "operationId": "get_market_status_market_status_get",
         "parameters": [
           {
-            "description": "Data provider (e.g., polygon, ibkr)",
+            "description": "Data provider; only polygon delivers a market status",
             "in": "query",
             "name": "provider",
             "required": false,
@@ -3412,7 +3412,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Data provider (e.g., polygon, ibkr)",
+              "description": "Data provider; only polygon delivers a market status",
               "title": "Provider"
             }
           }

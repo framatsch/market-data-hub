@@ -12,7 +12,7 @@ from ib_async.objects import BarData
 
 from app.providers import ibkr
 from app.providers.ibkr import IBKRProvider
-from app.utils.errors import DataNotFoundError, ProviderNotEntitledError
+from app.utils.errors import DataNotFoundError, ProviderError, ProviderNotEntitledError
 
 NOW = datetime(2026, 11, 6, 15, tzinfo=UTC)
 
@@ -230,8 +230,17 @@ async def test_other_instruments_errors_are_ignored(provider):
         return [Ticker(contract=contracts[0])]
 
     provider._get_tickers_snapshot = AsyncMock(side_effect=snapshot)
-    quote = await provider.get_last_price("AAPL")
-    assert quote.price == Decimal("0.0")
+    with pytest.raises(DataNotFoundError):  # neither entitlement error nor price 0
+        await provider.get_last_price("AAPL")
+
+
+async def test_failed_fallback_is_an_error_not_a_zero_price(provider):
+    provider._get_tickers_snapshot = AsyncMock(
+        side_effect=lambda contracts: [Ticker(contract=contracts[0])]
+    )
+    provider.ib.reqHistoricalDataAsync.side_effect = RuntimeError("gateway gone")
+    with pytest.raises(ProviderError, match="gateway gone"):
+        await provider.get_last_price("AAPL")
 
 
 async def test_level_one_without_data_is_not_entitled(provider):

@@ -18,10 +18,14 @@ from app.admin.runtime import (
     set_admin_runtime,
 )
 from app.admin.settings_repository import SettingsRepository
+from app.api import routes_admin
 from app.api.routes_admin import router
 from app.config import settings
 from app.main import app as main_app
 from app.providers.financialdatasets import FinancialDatasetsProvider
+from app.providers.finnhub import FinnhubProvider
+from app.providers.polygon import PolygonProvider
+from app.providers.prixe import PrixeProvider
 from app.providers.schwab import SchwabProvider
 
 
@@ -94,6 +98,26 @@ def test_metered_provider_usage_and_defaults(client, monkeypatch):
 def test_metered_usage_requires_auth(client, monkeypatch):
     monkeypatch.setattr(settings, "ADMIN_AUTH_ENABLED", True)
     assert client.get("/api/admin/providers/alphavantage/usage").status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("name", "provider_class", "read_key"),
+    [
+        ("prixe", PrixeProvider, "_get_api_key"),
+        ("polygon", PolygonProvider, "_get_api_key"),
+        ("finnhub", FinnhubProvider, "_ensure_api_key"),
+    ],
+)
+def test_rotated_api_key_is_used_without_restart(
+    client, monkeypatch, name, provider_class, read_key
+) -> None:
+    provider = provider_class()
+    monkeypatch.setitem(routes_admin.registry._providers, name, provider)
+
+    for value in ("old-key", "new-key"):
+        response = client.put(f"/api/admin/credentials/{name}", json={"api_key": value})
+        assert response.status_code == 200
+        assert asyncio.run(getattr(provider, read_key)()) == value
 
 
 def test_reveal_admin_credential_returns_plaintext_value(client) -> None:

@@ -105,13 +105,14 @@ async def mcp_sse(request: Request) -> StreamingResponse:
     """
     session_id = str(uuid.uuid4())
     queue: asyncio.Queue[str] = asyncio.Queue()
-    _ACTIVE_STREAMS[session_id] = queue
-    logger.debug("MCP SSE session opened: %s", session_id)
 
     async def event_stream() -> AsyncGenerator[str, None]:
-        # Tell the client which URL to POST to
-        yield f"event: endpoint\ndata: /mcp/messages?session_id={session_id}\n\n"
+        # Registered here, not before: a stream that never starts leaves no session.
+        _ACTIVE_STREAMS[session_id] = queue
+        logger.debug("MCP SSE session opened: %s", session_id)
         try:
+            # Tell the client which URL to POST to
+            yield f"event: endpoint\ndata: /mcp/messages?session_id={session_id}\n\n"
             while True:
                 try:
                     msg = await asyncio.wait_for(queue.get(), timeout=15.0)
@@ -178,6 +179,27 @@ async def oauth_dynamic_registration_not_required() -> JSONResponse:
 # ---------------------------------------------------------------------------
 
 
+def _invalid_message(code: int, message: str) -> JSONResponse:
+    return JSONResponse(
+        {"jsonrpc": "2.0", "id": None, "error": {"code": code, "message": message}},
+        status_code=400,
+    )
+
+
+async def _read_message(request: Request) -> dict[str, Any] | JSONResponse:
+    """The JSON-RPC message object, or the error response for an unusable body."""
+    try:
+        payload = await request.json()
+    except ValueError:  # malformed JSON or not UTF-8
+        return _invalid_message(_JSONRPC_PARSE_ERROR, "Request body is not valid JSON")
+    if not isinstance(payload, dict):
+        return _invalid_message(
+            _JSONRPC_INVALID_REQUEST,
+            "Request body must be a single JSON-RPC message object",
+        )
+    return payload
+
+
 @router.post("/messages")
 async def mcp_messages(
     request: Request,
@@ -187,7 +209,9 @@ async def mcp_messages(
     Accept a JSON-RPC 2.0 MCP tool call, dispatch it, and push the result
     into the SSE queue for the given session.
     """
-    payload = await request.json()
+    payload = await _read_message(request)
+    if isinstance(payload, JSONResponse):
+        return payload
     method = payload.get("method")
     rpc_id = payload.get("id")
     params = payload.get("params", {})
@@ -215,7 +239,9 @@ async def mcp_streamable_http(request: Request) -> Response:
     legacy SSE endpoint above, but answer these calls inline instead of requiring
     the /mcp/messages session transport.
     """
-    payload = await request.json()
+    payload = await _read_message(request)
+    if isinstance(payload, JSONResponse):
+        return payload
     method = payload.get("method")
     rpc_id = payload.get("id")
     params = payload.get("params", {})
@@ -226,6 +252,8 @@ async def mcp_streamable_http(request: Request) -> Response:
     return JSONResponse(response_payload)
 
 
+_JSONRPC_PARSE_ERROR = -32700
+_JSONRPC_INVALID_REQUEST = -32600
 _JSONRPC_METHOD_NOT_FOUND = -32601
 _JSONRPC_INVALID_PARAMS = -32602
 _JSONRPC_INTERNAL_ERROR = -32603
@@ -235,6 +263,7 @@ _APP_ERROR_JSONRPC_CODES: dict[str, int] = {
     "UNKNOWN_METHOD": _JSONRPC_METHOD_NOT_FOUND,
     "UNKNOWN_TOOL": _JSONRPC_METHOD_NOT_FOUND,
     "DATA_VALIDATION_ERROR": _JSONRPC_INVALID_PARAMS,
+    "INVALID_PARAMS": _JSONRPC_INVALID_PARAMS,
     "INVALID_PROVIDER": _JSONRPC_INVALID_PARAMS,
 }
 
@@ -314,7 +343,23 @@ async def _dispatch(method: str, params: dict[str, Any]) -> dict[str, Any] | Non
     raise AppError(f"Unknown method: {method}", code="UNKNOWN_METHOD")
 
 
+def _tool_arguments(args: Any) -> dict[str, Any]:
+    """Validated tool arguments with a normalized `provider` (as on the REST routes)."""
+    if args is None:
+        return {}
+    if not isinstance(args, dict):
+        raise DataValidationError("Tool arguments must be an object")
+    provider = args.get("provider")
+    if provider is None:
+        return args
+    if not isinstance(provider, str):
+        raise DataValidationError("provider must be a string")
+    return {**args, "provider": provider.strip().lower() or None}
+
+
 async def _dispatch_tool(params: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(params, dict):
+        raise AppError("Tool call parameters must be an object", code="INVALID_PARAMS")
     name = params.get("name")
     handler = TOOL_HANDLERS.get(name) if isinstance(name, str) else None
     args = params.get("arguments", {})
@@ -336,7 +381,7 @@ async def _dispatch_tool(params: dict[str, Any]) -> dict[str, Any]:
                 raise AppError("Tool name must be a string", code="INVALID_PARAMS")
             if handler is None:
                 raise AppError(f"Unknown tool: {name}", code="UNKNOWN_TOOL")
-            result = await handler(args)
+            result = await handler(_tool_arguments(args))
             success = not result.get("isError", False)
             return result
         finally:
@@ -395,7 +440,53 @@ def _cache_data(data: Any) -> Any:
 
 def _symbol(args: dict[str, Any], allowed: frozenset[SecType]) -> ParsedSymbol:
     """Resolve the tool's `symbol` + optional `sec_type` with the central parser."""
-    return parse_symbol(args["symbol"], args.get("sec_type"), allowed=allowed)
+    sec_type = args.get("sec_type")
+    if sec_type is not None and not isinstance(sec_type, str):
+        raise DataValidationError("sec_type must be a string")
+    return parse_symbol(_text_arg(args, "symbol"), sec_type, allowed=allowed)
+
+
+def _text_arg(args: dict[str, Any], name: str) -> str:
+    """A required, non-empty string argument."""
+    value = args.get(name)
+    if not isinstance(value, str) or not value.strip():
+        raise DataValidationError(f"{name} is required and must be a non-empty string")
+    return value
+
+
+def _date_arg(args: dict[str, Any], name: str, default: date) -> date:
+    try:
+        return date.fromisoformat(args[name]) if args.get(name) else default
+    except (TypeError, ValueError) as exc:
+        raise DataValidationError(f"{name} must use YYYY-MM-DD") from exc
+
+
+def _datetime_arg(args: dict[str, Any], name: str, default: datetime) -> datetime:
+    try:
+        return datetime.fromisoformat(args[name]) if args.get(name) else default
+    except (TypeError, ValueError) as exc:
+        raise DataValidationError(f"{name} must be an ISO date or datetime") from exc
+
+
+def _int_arg(args: dict[str, Any], name: str, default: int) -> int:
+    value = args.get(name)
+    if value is None:
+        return default
+    try:
+        if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+            raise ValueError(value)
+        return int(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise DataValidationError(f"{name} must be an integer") from exc
+
+
+def _symbols_arg(args: dict[str, Any]) -> list[ParsedSymbol]:
+    raw = args.get("symbols") or []
+    if not isinstance(raw, str) and not (
+        isinstance(raw, list) and all(isinstance(item, str) for item in raw)
+    ):
+        raise DataValidationError("symbols must be a list of strings")
+    return parse_symbol_list(raw)
 
 
 async def _tool_get_last_price(args: dict[str, Any]) -> dict[str, Any]:
@@ -411,16 +502,8 @@ async def _tool_get_historical_prices(args: dict[str, Any]) -> dict[str, Any]:
     symbol = _symbol(args, PRICE_TYPES)
     interval = args.get("interval", "1d")
     provider = args.get("provider")
-    end = (
-        datetime.fromisoformat(args["end_date"])
-        if "end_date" in args
-        else datetime.now(UTC)
-    )
-    start = (
-        datetime.fromisoformat(args["start_date"])
-        if "start_date" in args
-        else end - timedelta(days=30)
-    )
+    end = _datetime_arg(args, "end_date", datetime.now(UTC))
+    start = _datetime_arg(args, "start_date", end - timedelta(days=30))
 
     async def load() -> Any:
         bars = await _price_service().get_historical_prices(
@@ -454,7 +537,7 @@ async def _tool_get_option_chain(args: dict[str, Any]) -> dict[str, Any]:
     expiry_str = args.get("expiry")
     if not expiry_str and symbol.sec_type == "future":
         raise DataValidationError("expiry is required for a futures option chain")
-    expiry = date.fromisoformat(expiry_str) if expiry_str else date.today()
+    expiry = _date_arg(args, "expiry", date.today())
     provider = args.get("provider")
     trading_class = args.get("trading_class") if symbol.sec_type == "future" else None
 
@@ -571,7 +654,7 @@ async def _tool_get_option_expirations(args: dict[str, Any]) -> dict[str, Any]:
 
 async def _tool_get_option_quote(args: dict[str, Any]) -> dict[str, Any]:
     symbol = _symbol(args, OPTION_UNDERLYING_TYPES)
-    option_id = strip_option_prefix(args["option_id"])
+    option_id = strip_option_prefix(_text_arg(args, "option_id"))
     provider = args.get("provider")
     quote = await _options_service().get_option_quote(
         symbol, option_id, provider_name=provider
@@ -600,7 +683,7 @@ async def _tool_get_company_profile(args: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _tool_search_companies(args: dict[str, Any]) -> dict[str, Any]:
-    query = args["query"]
+    query = _text_arg(args, "query")
     provider = args.get("provider")
 
     async def load() -> Any:
@@ -621,13 +704,12 @@ async def _tool_search_companies(args: dict[str, Any]) -> dict[str, Any]:
 
 async def _tool_get_company_news(args: dict[str, Any]) -> dict[str, Any]:
     symbol = _symbol(args, COMPANY_TYPES)
-    to_date = date.today()
-    from_date = to_date - timedelta(days=7)
-    if "from_date" in args:
-        from_date = date.fromisoformat(args["from_date"])
-    if "to_date" in args:
-        to_date = date.fromisoformat(args["to_date"])
-    limit = int(args.get("limit", 20))
+    today = date.today()
+    from_date = _date_arg(args, "from_date", today - timedelta(days=7))
+    to_date = _date_arg(args, "to_date", today)
+    limit = _int_arg(args, "limit", 20)
+    if limit < 1:
+        raise DataValidationError("limit must be at least 1")
     provider_name = args.get("provider")
 
     async def load() -> Any:
@@ -702,19 +784,8 @@ async def _tool_get_implied_volatility(args: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _tool_get_implied_volatility_history(args: dict[str, Any]) -> dict[str, Any]:
-    try:
-        end = (
-            date.fromisoformat(args["end_date"])
-            if args.get("end_date")
-            else date.today()
-        )
-        start = (
-            date.fromisoformat(args["start_date"])
-            if args.get("start_date")
-            else end - timedelta(days=365)
-        )
-    except ValueError as exc:
-        raise DataValidationError("IV history dates must use YYYY-MM-DD") from exc
+    end = _date_arg(args, "end_date", date.today())
+    start = _date_arg(args, "start_date", end - timedelta(days=365))
     symbol = _symbol(args, VOLATILITY_TYPES)
 
     async def load() -> Any:
@@ -722,7 +793,7 @@ async def _tool_get_implied_volatility_history(args: dict[str, Any]) -> dict[str
             symbol,
             start,
             end,
-            tenor_days=args.get("tenor_days", 30),
+            tenor_days=_int_arg(args, "tenor_days", 30),
             ric=args.get("ric"),
             provider_name=(args.get("provider") or "").lower() or None,
         )
@@ -750,8 +821,8 @@ async def _tool_get_implied_volatility_stats(args: dict[str, Any]) -> dict[str, 
     async def load() -> Any:
         stats = await _volatility_service().get_implied_volatility_stats(
             symbol,
-            window=args.get("window", 252),
-            tenor_days=args.get("tenor_days", 30),
+            window=_int_arg(args, "window", 252),
+            tenor_days=_int_arg(args, "tenor_days", 30),
             ric=args.get("ric"),
             provider_name=(args.get("provider") or "").lower() or None,
         )
@@ -776,13 +847,6 @@ def _earnings_service() -> EarningsService:
     return earnings_service
 
 
-def _earnings_date(args: dict[str, Any], name: str, default: date) -> date:
-    try:
-        return date.fromisoformat(args[name]) if args.get(name) else default
-    except (TypeError, ValueError) as exc:
-        raise DataValidationError(f"{name} must use YYYY-MM-DD") from exc
-
-
 async def _earnings_call(
     route_key: str, args: dict[str, Any], params: dict[str, Any], load: Any
 ) -> dict[str, Any]:
@@ -800,10 +864,10 @@ async def _earnings_call(
 async def _tool_get_earnings_calendar(args: dict[str, Any]) -> dict[str, Any]:
     from app.api.routes_earnings import earnings_envelope
 
-    symbols = parse_symbol_list(args.get("symbols") or [])
+    symbols = _symbols_arg(args)
     today = earnings_today()
-    start = _earnings_date(args, "from_date", today - timedelta(days=30))
-    end = _earnings_date(args, "to_date", today + timedelta(days=90))
+    start = _date_arg(args, "from_date", today - timedelta(days=30))
+    end = _date_arg(args, "to_date", today + timedelta(days=90))
     provider = (args.get("provider") or "").lower() or None
     kind = args.get("kind") or "all"
     if kind not in ("all", "upcoming", "reported"):
@@ -830,7 +894,7 @@ async def _tool_get_earnings_calendar(args: dict[str, Any]) -> dict[str, Any]:
 async def _tool_get_next_earnings(args: dict[str, Any]) -> dict[str, Any]:
     from app.api.routes_earnings import earnings_envelope, order_by_request
 
-    symbols = parse_symbol_list(args.get("symbols") or [])
+    symbols = _symbols_arg(args)
     provider = (args.get("provider") or "").lower() or None
 
     async def load() -> Any:
@@ -1110,7 +1174,7 @@ TOOL_REGISTRY: list[dict[str, Any]] = [
                 },
                 "provider": {
                     "type": "string",
-                    "description": "Data provider (e.g., polygon, ibkr)",
+                    "description": "Price provider override; only polygon delivers a market status",
                 },
             },
         },

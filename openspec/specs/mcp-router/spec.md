@@ -28,7 +28,7 @@ The system SHALL expose a Server-Sent Events stream at `GET /mcp/sse` and, with 
 - **THEN** the server SHALL emit the comment `: keepalive`
 
 #### Scenario: Session cleanup on disconnect
-- **WHEN** the client disconnects while the stream waits for messages
+- **WHEN** the client disconnects or the stream ends at any time
 - **THEN** the session SHALL be removed from the active stream registry
 
 ### Requirement: SSE message endpoint
@@ -53,6 +53,17 @@ The system SHALL accept single JSON-RPC 2.0 message objects at `POST /mcp` witho
 - **WHEN** a client posts a message without an `id` to `/mcp`
 - **THEN** the server SHALL respond with HTTP 202 and an empty body
 
+### Requirement: Unusable message bodies
+Both transports SHALL answer a body that is not a single JSON-RPC message object with HTTP 400 and a JSON-RPC error with `id` `null`, without processing any part of it.
+
+#### Scenario: Malformed JSON
+- **WHEN** a client posts a body that is not valid JSON
+- **THEN** the error SHALL have code `-32700`
+
+#### Scenario: Batch or other non-object
+- **WHEN** a client posts a JSON array or any other JSON value that is not an object
+- **THEN** the error SHALL have code `-32600`
+
 ### Requirement: Supported JSON-RPC methods
 Both transports SHALL support `initialize`, `ping`, `tools/list` and `tools/call`, and SHALL treat every method starting with `notifications/` as a no-op. A message without an `id`, or with `id` `null`, SHALL never produce a JSON-RPC response, not even on an error.
 
@@ -69,7 +80,7 @@ Both transports SHALL support `initialize`, `ping`, `tools/list` and `tools/call
 - **THEN** the response SHALL be a JSON-RPC error with code `-32601` and `data.app_code` `UNKNOWN_METHOD`
 
 ### Requirement: JSON-RPC error objects
-A failed call SHALL return a JSON-RPC error object with an integer `code` and a `message`, and SHALL NOT close the stream. For an `AppError`, `data.app_code` SHALL carry the application error code and `data.details` its details when present. `UNKNOWN_METHOD` and `UNKNOWN_TOOL` SHALL map to `-32601`, `DATA_VALIDATION_ERROR` and `INVALID_PROVIDER` to `-32602`, and every other `AppError` to `-32000`. Any other exception SHALL map to `-32603`.
+A failed call SHALL return a JSON-RPC error object with an integer `code` and a `message`, and SHALL NOT close the stream. For an `AppError`, `data.app_code` SHALL carry the application error code and `data.details` its details when present. `UNKNOWN_METHOD` and `UNKNOWN_TOOL` SHALL map to `-32601`, `DATA_VALIDATION_ERROR`, `INVALID_PARAMS` and `INVALID_PROVIDER` to `-32602`, and every other `AppError` to `-32000`. Any other exception SHALL map to `-32603`.
 
 #### Scenario: Provider error
 - **WHEN** a tool fails with an `AppError` of code `PROVIDER_NOT_ENTITLED`

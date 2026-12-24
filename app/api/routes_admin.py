@@ -440,7 +440,12 @@ async def reveal_admin_credential(
 
 
 async def _after_credentials_saved(provider_name: str, names: list[str]) -> None:
-    """A changed token service key reloads the provider so it uses the new key."""
+    """Make a loaded provider use changed credentials without a restart."""
+    if names:
+        provider = registry.get_provider_instance(provider_name)
+        forget = getattr(provider, "forget_api_key", None)
+        if callable(forget):
+            forget()
     if provider_name == "schwab" and "token_service_api_key" in names:
         await registry.reload_from_config(get_provider_config_repository())
         schwab = registry.get_provider_instance("schwab")

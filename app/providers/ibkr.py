@@ -965,6 +965,7 @@ class IBKRProvider(
                 end_dt = datetime.now()
                 start_dt = end_dt - timedelta(days=7)
                 price = None
+                fallback_error: Exception | None = None
                 try:
                     bars = await self._fetch_bars(
                         contract, symbol, "1d", start_dt, end_dt, False
@@ -984,11 +985,19 @@ class IBKRProvider(
                         logger.warning(f"No historical data available for {symbol}")
                 except Exception as ex:
                     logger.warning(f"Fallback to historical data failed: {ex}")
+                    fallback_error = ex
                 if price is None:
                     # The fallback is exhausted: a recorded denial is an entitlement error
                     if entitlement_errors:
                         raise entitlement_error()
-                    price = 0.0
+                    if fallback_error is not None:
+                        raise fallback_error
+                    # Never invent a price: a quote of 0 looks like real data.
+                    raise DataNotFoundError(
+                        "MarketData",
+                        canonical_symbol(symbol, sec_type),
+                        details={"reason": "No market data"},
+                    )
 
             quote = PriceQuote(
                 symbol=symbol,

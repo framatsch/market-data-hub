@@ -127,7 +127,9 @@ class BasePriceProvider(_ObservedProvider):
 
     async def get_market_status(self) -> MarketStatus:
         """Fetch current market status."""
-        raise NotImplementedError("Market status not implemented for this provider")
+        raise CapabilityNotSupportedError(
+            self.name, "market status", sec_type=None, supported=[]
+        )
 
 
 class BaseCompanyProvider(_ObservedProvider):

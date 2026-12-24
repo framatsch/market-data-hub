@@ -75,7 +75,7 @@ function filterProviders(providers: Provider[], activeFilters: Set<FilterType>, 
     if (activeFilters.has('healthy') && provider.status === 'healthy') match = true;
 
     if (activeFilters.has('not-configured')) {
-      if (provider.name === 'mock' || provider.name === 'prixe') {
+      if (provider.name === 'mock') {
         // never match
       } else if (provider.name === 'ibkr') {
         if (provider.connection_config?.account_id === 'DU123456') {
