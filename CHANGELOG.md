@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-29
+
 ### Added
 - Admin sidebar: the menu button is shown on every screen size. From 900 px on it collapses the sidebar, and the browser remembers the choice.
 
