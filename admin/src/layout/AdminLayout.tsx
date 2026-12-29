@@ -20,13 +20,17 @@ import MenuIcon from '@mui/icons-material/Menu';
 import GitHubIcon from '@mui/icons-material/GitHub';
 import { useQuery } from '@tanstack/react-query';
 import { fetcher } from '../lib/api';
+import { useIsMobile } from '../hooks/useIsMobile';
 import Sidebar from './Sidebar';
 
 const drawerWidth = 240;
+const collapsedKey = 'admin.sidebar.collapsed';
 const logoUrl = '/admin/logo.svg';
 
 export default function AdminLayout() {
+  const isMobile = useIsMobile();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(collapsedKey) === '1');
   const [aboutOpen, setAboutOpen] = useState(false);
   const { data: health } = useQuery({
     queryKey: ['health'],
@@ -34,8 +38,16 @@ export default function AdminLayout() {
     staleTime: Infinity,
   });
 
+  const closeMobileDrawer = () => setMobileOpen(false);
+
+  // Below `md` the button opens the overlay; from `md` on it collapses the fixed sidebar and remembers that.
   const handleDrawerToggle = () => {
-    setMobileOpen(!mobileOpen);
+    if (isMobile) {
+      setMobileOpen(!mobileOpen);
+      return;
+    }
+    localStorage.setItem(collapsedKey, collapsed ? '0' : '1');
+    setCollapsed(!collapsed);
   };
 
   const handleOpenAbout = () => {
@@ -57,10 +69,11 @@ export default function AdminLayout() {
         <Toolbar>
           <IconButton
             color="inherit"
-            aria-label="open drawer"
+            aria-label="Toggle navigation"
+            aria-expanded={isMobile ? mobileOpen : !collapsed}
             edge="start"
             onClick={handleDrawerToggle}
-            sx={{ mr: 2, display: { sm: 'none' } }}
+            sx={{ mr: { xs: 1, md: 2 } }}
           >
             <MenuIcon />
           </IconButton>
@@ -101,28 +114,28 @@ export default function AdminLayout() {
       </AppBar>
       <Box
         component="nav"
-        sx={{ width: { sm: drawerWidth }, flexShrink: { sm: 0 } }}
+        sx={{ width: { md: collapsed ? 0 : drawerWidth }, flexShrink: { md: 0 } }}
       >
         <Drawer
           variant="temporary"
-          open={mobileOpen}
-          onClose={handleDrawerToggle}
+          open={isMobile && mobileOpen}
+          onClose={closeMobileDrawer}
           ModalProps={{
             keepMounted: true, // Better open performance on mobile.
           }}
           sx={{
-            display: { xs: 'block', sm: 'none' },
+            display: { xs: 'block', md: 'none' },
             '& .MuiDrawer-paper': { boxSizing: 'border-box', width: drawerWidth },
           }}
         >
           <Toolbar />
           <Divider />
-          <Sidebar />
+          <Sidebar onNavigate={closeMobileDrawer} />
         </Drawer>
         <Drawer
           variant="permanent"
           sx={{
-            display: { xs: 'none', sm: 'block' },
+            display: { xs: 'none', md: collapsed ? 'none' : 'block' },
             '& .MuiDrawer-paper': { boxSizing: 'border-box', width: drawerWidth },
           }}
           open
@@ -136,8 +149,9 @@ export default function AdminLayout() {
         component="main"
         sx={{
           flexGrow: 1,
-          p: 3,
-          width: { sm: `calc(100% - ${drawerWidth}px)` },
+          p: { xs: 1, md: 3 },
+          minWidth: { xs: 0, md: 'auto' },
+          width: { md: collapsed ? '100%' : `calc(100% - ${drawerWidth}px)` },
         }}
       >
         <Toolbar />

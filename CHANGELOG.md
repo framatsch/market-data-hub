@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Admin sidebar: the menu button is shown on every screen size. From 900 px on it collapses the sidebar, and the browser remembers the choice.
+
+### Changed
+- Admin pages use smaller margins on a phone.
+
+### Fixed
+- Admin sidebar on a phone: the menu closes after a page was chosen, and a phone in landscape (600 to 900 px) gets the overlay menu instead of the fixed sidebar.
+- Admin provider drawer: it opens above the app bar, which hid its title and close button.
+
 ## [1.18.5] - 2026-12-24
 
 ### Fixed

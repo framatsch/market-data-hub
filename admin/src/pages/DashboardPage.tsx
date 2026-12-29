@@ -160,7 +160,9 @@ function ProviderDrawer({
       anchor="right"
       open={!!provider}
       onClose={onClose}
-      slotProps={{ paper: { sx: { width: { xs: '100vw', sm: '520px' } } } }}
+      // Above the app bar, which would otherwise hide the title and the close button.
+      sx={{ zIndex: 'modal' }}
+      slotProps={{ paper: { sx: { width: { xs: '100vw', md: '520px' } } } }}
     >
       <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
         {provider && (
@@ -169,7 +171,7 @@ function ProviderDrawer({
             <Box sx={{ px: 3, pt: 3, pb: 2 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
                 <Typography variant="h6">{providerLabel(provider.name)}</Typography>
-                <IconButton onClick={onClose} size="small">
+                <IconButton onClick={onClose} size="small" aria-label="Close provider">
                   <CloseIcon />
                 </IconButton>
               </Box>
@@ -328,7 +330,7 @@ function ProviderCard({
           }
         />
         <CardContent>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+          <Box sx={{ display: 'flex', flexDirection: { xs: 'row', md: 'column' }, flexWrap: 'wrap', columnGap: 2, rowGap: 0.5 }}>
             <Typography variant="caption" color="text.secondary">
               Timeout: {timeout != null ? `${timeout}s` : 'N/A'}
             </Typography>

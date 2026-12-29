@@ -14,7 +14,7 @@ const menuItems = [
   { text: 'Settings', icon: <SettingsIcon />, path: '/admin/settings' },
 ];
 
-export default function Sidebar() {
+export default function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { pathname } = useLocation();
   return (
     <List>
@@ -26,6 +26,7 @@ export default function Sidebar() {
               component={NavLink}
               to={item.path}
               end
+              onClick={onNavigate}
               selected={isSelected}
               sx={{
                 '&.active': {
