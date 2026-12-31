@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-31
+
 ### Changed
 
 - **BREAKING** (api): `timestamp` of `GET /prices/{symbol}/last` can be `null`, which means that the provider reported no time and the age of the price is unknown. Today only `schwab` and `lseg` can return it. API consumers must treat `null` as "unknown age", not as fresh.
