@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING** (api): `timestamp` of `GET /prices/{symbol}/last` can be `null`, which means that the provider reported no time and the age of the price is unknown. Today only `schwab` and `lseg` can return it. API consumers must treat `null` as "unknown age", not as fresh.
+
+### Fixed
+
+- `schwab`: `timestamp` of `GET /prices/{symbol}/last` is the time of the last trade (`tradeTime`) instead of the time of the request.
+- `lseg`: `timestamp` of `GET /prices/{symbol}/last` is the date of the daily bar the price comes from (00:00 UTC, as in `/history`) instead of the time of the request. Before the session's bar exists, this is the previous trading day.
+
 ## [1.19.0] - 2026-12-29
 
 ### Added

@@ -345,6 +345,35 @@ async def test_get_last_price_success(provider: SchwabProvider):
     assert quote.volume == 12345
 
 
+@pytest.mark.parametrize(
+    "times, expected",
+    [
+        # Values of a real AAPL response: the trade is not the time of bid/ask.
+        (
+            {"quoteTime": 1793912035740, "tradeTime": 1793912035911},
+            datetime(2026, 11, 5, 20, 53, 55, 911000, tzinfo=UTC),
+        ),
+        # An old trade stays old although bid/ask were just updated.
+        (
+            {"quoteTime": 1793912035740, "tradeTime": 1793908435740},
+            datetime(2026, 11, 5, 19, 53, 55, 740000, tzinfo=UTC),
+        ),
+        ({"quoteTime": 1793912035740}, None),
+        ({"tradeTime": None}, None),
+        ({"tradeTime": 0}, None),
+        ({"tradeTime": "n/a"}, None),
+        ({"tradeTime": 10**20}, None),
+        ({}, None),
+    ],
+)
+def test_quote_time_is_the_time_of_the_last_trade(
+    provider: SchwabProvider, times, expected
+):
+    data = {"AAPL": {"quote": {"lastPrice": 346.465, **times}}}
+
+    assert provider._parse_quote("AAPL", data).timestamp == expected
+
+
 @pytest.mark.asyncio
 async def test_get_last_price_unknown_symbol(provider: SchwabProvider):
     client = Mock()

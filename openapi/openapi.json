@@ -1390,9 +1390,17 @@
             "type": "string"
           },
           "timestamp": {
-            "format": "date-time",
-            "title": "Timestamp",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Time of `price` as reported by the provider: the last trade, or the start of the daily bar the price comes from. `null` when the provider reports no time: the age of the price is unknown.",
+            "title": "Timestamp"
           },
           "volume": {
             "anyOf": [
@@ -4693,7 +4701,7 @@
     },
     "/prices/{symbol}/last": {
       "get": {
-        "description": "Get the latest price quote for a symbol.\n\nSymbol notation: `AAPL` (stock/ETF), `I:SPX` or `^SPX` (index), `F:ES`\n(front-month future). The response `symbol` is the canonical form. The optional\n`sec_type` query parameter (stock, etf, index, future) is accepted for legacy\nclients and must agree with any prefix.\n\nQuery Parameters:\n- market_data_type: 1=Live (Level 2), 2=Frozen, 3=Delayed (default, free)\n- format: \"json\" (default) or \"csv\"\n\nErrors:\n- 501: the provider has no hub implementation for this instrument type\n- 403 PROVIDER_NOT_ENTITLED: the provider subscription does not cover it\n\nProvider notes:\n- IBKR: honors `market_data_type`; Level 1 requires a subscription\n- LSEG: ignores `market_data_type` and returns latest daily summary (historical_pricing)",
+        "description": "Get the latest price quote for a symbol.\n\nSymbol notation: `AAPL` (stock/ETF), `I:SPX` or `^SPX` (index), `F:ES`\n(front-month future). The response `symbol` is the canonical form. The optional\n`sec_type` query parameter (stock, etf, index, future) is accepted for legacy\nclients and must agree with any prefix.\n\nQuery Parameters:\n- market_data_type: 1=Live (Level 2), 2=Frozen, 3=Delayed (default, free)\n- format: \"json\" (default) or \"csv\"\n\nErrors:\n- 501: the provider has no hub implementation for this instrument type\n- 403 PROVIDER_NOT_ENTITLED: the provider subscription does not cover it\n\nProvider notes:\n- IBKR: honors `market_data_type`; Level 1 requires a subscription\n- LSEG: ignores `market_data_type` and returns latest daily summary (historical_pricing);\n  `timestamp` is the date of that daily bar (00:00 UTC)\n- Schwab: `timestamp` is the time of the last trade",
         "operationId": "get_last_price_prices__symbol__last_get",
         "parameters": [
           {

@@ -69,6 +69,20 @@ def test_get_last_price(client, mock_price_service):
     assert response.status_code == 200
     assert response.json()["data"]["symbol"] == "AAPL"
 
+def test_get_last_price_with_unknown_time(client, mock_price_service):
+    mock_price_service.get_latest_price = AsyncMock(return_value=PriceQuote(
+        symbol="AAPL", price=Decimal("150.00"), currency="USD",
+        timestamp=None, provider="test"
+    ))
+
+    data = client.get("/prices/AAPL/last").json()["data"]
+    assert "timestamp" in data and data["timestamp"] is None
+
+    row = next(csv.DictReader(
+        client.get("/prices/AAPL/last?format=csv").text.splitlines()
+    ))
+    assert row["timestamp"] == ""
+
 def test_get_historical_prices(client, mock_price_service):
     mock_price_service.get_historical_prices = AsyncMock(return_value=[
         PriceBar(symbol="AAPL", start=datetime.now(), end=datetime.now(), 

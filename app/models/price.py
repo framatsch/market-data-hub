@@ -17,14 +17,20 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class PriceQuote(BaseModel):
     symbol: str
     price: Decimal
     currency: str
-    timestamp: datetime
+    timestamp: datetime | None = Field(
+        description=(
+            "Time of `price` as reported by the provider: the last trade, or the start "
+            "of the daily bar the price comes from. `null` when the provider reports "
+            "no time: the age of the price is unknown."
+        )
+    )
     provider: str
     bid: Decimal | None = None
     ask: Decimal | None = None

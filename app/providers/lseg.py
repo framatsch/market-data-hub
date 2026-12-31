@@ -185,6 +185,15 @@ def _percent_iv(value: Any) -> Decimal | None:
         return None
 
 
+def _bar_time(value: Any) -> datetime | None:
+    """UTC time of a price bar from its index value; None when it has no time."""
+    if not isinstance(value, (datetime, date)) or pd.isna(value):
+        return None
+    stamp = pd.Timestamp(value)
+    stamp = stamp.tz_localize(UTC) if stamp.tzinfo is None else stamp.tz_convert(UTC)
+    return cast(datetime, stamp.to_pydatetime())
+
+
 def _volatility_text(value: Any) -> str | None:
     if value is None or pd.isna(value):
         return None
@@ -805,7 +814,7 @@ class LSEGProvider(BaseCompanyProvider, BasePriceProvider, BaseVolatilityProvide
             volume=int(row["ACVOL_UNS"])
             if "ACVOL_UNS" in df.columns and pd.notna(row["ACVOL_UNS"])
             else None,
-            timestamp=datetime.now(UTC),
+            timestamp=_bar_time(df.index[0]),
             source_instrument=source_instrument,
         )
 

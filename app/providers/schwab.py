@@ -143,6 +143,16 @@ def token_days_remaining(creation: datetime, now: datetime | None = None) -> int
     return max(0, remaining.days)
 
 
+def _epoch_ms(value: Any) -> datetime | None:
+    """UTC time of a Schwab epoch-millisecond field; None when missing or 0."""
+    if isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
+        return None
+    try:
+        return datetime.fromtimestamp(value / 1000, tz=UTC)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
 def _is_entitlement_body(body: str | None) -> bool:
     text = (body or "").lower()
     if any(token in text for token in _CREDENTIAL_TOKENS):
@@ -746,7 +756,9 @@ class SchwabProvider(BasePriceProvider, BaseOptionsProvider):
             symbol=symbol,
             price=Decimal(str(last_price)),
             currency="USD",
-            timestamp=datetime.now(UTC),
+            # `lastPrice` belongs to `tradeTime`. `quoteTime` is the time of bid/ask
+            # and would make an old trade look fresh, so it is no fallback.
+            timestamp=_epoch_ms(quote.get("tradeTime")),
             provider="schwab",
             bid=Decimal(str(quote["bidPrice"]))
             if quote.get("bidPrice") is not None

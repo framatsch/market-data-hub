@@ -72,7 +72,9 @@ async def get_last_price(
 
     Provider notes:
     - IBKR: honors `market_data_type`; Level 1 requires a subscription
-    - LSEG: ignores `market_data_type` and returns latest daily summary (historical_pricing)
+    - LSEG: ignores `market_data_type` and returns latest daily summary (historical_pricing);
+      `timestamp` is the date of that daily bar (00:00 UTC)
+    - Schwab: `timestamp` is the time of the last trade
     """
     provider = provider.lower() if provider else None
     quote = await service.get_latest_price(symbol, provider, market_data_type)
