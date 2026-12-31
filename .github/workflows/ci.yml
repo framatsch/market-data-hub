@@ -143,6 +143,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
+      actions: write  # start the Discord workflow
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -170,3 +171,17 @@ jobs:
             docker-compose.release.yml
             env.example
             README.md
+
+      # Releases created with GITHUB_TOKEN do not trigger `on: release` workflows, so start
+      # the notification here. A release a person created has already triggered it.
+      - name: Notify Discord
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          author=$(gh release view "$GITHUB_REF_NAME" --json author --jq .author.login)
+          if [ "$author" = "github-actions[bot]" ]; then
+            gh workflow run discord.yml --ref "$GITHUB_REF_NAME" -f tag="$GITHUB_REF_NAME"
+          else
+            echo "Release created by $author; discord.yml was triggered by the release event."
+          fi
